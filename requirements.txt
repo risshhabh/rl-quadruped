@@ -1,0 +1,8 @@
+# From conda-forge ONLY (never pip3): pybullet, pytorch (2.14.1), numpy.
+#   conda install -c conda-forge pybullet pytorch
+# pip torch bundles its own libomp, which clashes with conda numpy's -> OMP Error #15 abort.
+gymnasium==1.4.0
+stable-baselines3==2.9.2
+tensorboard==2.21.0
+pytest==9.2.0
+ruff==0.17.5

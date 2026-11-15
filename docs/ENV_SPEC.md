@@ -1,0 +1,41 @@
+# Env spec
+
+Status: design target. Values marked (verify) get confirmed in Stage 2.
+
+## Robot
+- URDF `a1/a1.urdf` (pybullet_data). 12 revolute motors, named `{FR,FL,RR,RL}_{hip,upper,lower}_joint`.
+- Motor order everywhere (obs, action): FR, FL, RR, RL; within a leg: hip, upper, lower.
+- Look motors up by name at load time; never hard-code indices.
+- Standing pose (verify): hip 0, upper 0.9, lower -1.8 rad.
+- Effort limits from URDF: hip 20 Nm, upper/lower 55 Nm.
+
+## Timing
+- Physics 500 Hz (dt = 0.002 s). Policy 50 Hz: each action held for 10 physics steps.
+- Episode: 1000 policy steps = 20 s sim time.
+
+## Action (Box(-1, 1, (12,)))
+- target_q = standing_pose + 0.3 * action
+- torque = clip(kp*(target_q - q) - kd*qdot, -limit, limit), recomputed every physics step
+- kp = 100, kd = 2 (verify). Default velocity motors disabled at reset.
+
+## Observation (body frame, each scaled to ~[-1,1])
+| Part | Size |
+|------|------|
+| gravity direction in body frame | 3 |
+| base linear velocity | 3 |
+| base angular velocity | 3 |
+| joint angles - standing pose | 12 |
+| joint velocities | 12 |
+| previous action | 12 |
+| speed command v_cmd | 1 |
+Total: 46. Scale factors are decided in Stage 3 and recorded here.
+
+## Reward (per policy step; weights decided in Stage 3)
+- + exp(-(vx - v_cmd)^2 / 0.25)  (main term, in [0,1])
+- + small term for staying straight (low yaw rate / lateral drift)
+- - small penalties: tilt, height error, vertical bounce (vz^2), torque^2, action change^2
+- Must stay net positive per step. Every term goes in `info["reward_terms"]`.
+
+## Episode end
+- terminated: base height < 0.15 m, OR tilt > 60 deg, OR trunk touches ground
+- truncated: 1000 steps reached (and not terminated)

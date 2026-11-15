@@ -1,0 +1,15 @@
+# Training outputs (TensorBoard logs, checkpoints) — never commit
+runs/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# macOS
+.DS_Store
+
+# Personal Claude Code overrides
+.claude/settings.local.json
