@@ -2,17 +2,20 @@
 
 Train a Unitree A1 (`a1/a1.urdf` from pybullet_data) to walk forward in PyBullet with SAC.
 Current stage and exit checks: `docs/ROADMAP.md`. Design choices: `docs/DECISIONS.md`.
-Env contract (obs/action/reward/termination): `docs/ENV_SPEC.md`. Run log: `docs/EXPERIMENTS.md`.
+Env contract (obs/action/reward/termination): `docs/ENV_SPEC.md`. Run log: `docs/EXPERIMENTS.md`. Notes: `docs/LEARNING_LOG.md`.
 
-## How to work with me
-- I'm learning RL, robot sim, and Claude Code. Teach as you go.
-- Before each new module: a 3-5 bullet plan and the ONE concept I need.
-- Keep diffs small. Run everything you write and show the result.
-- End each stage with a short summary and one question to check my understanding.
+## How to work in this repo
+- I'm learning RL, robot sim, and Claude Code. Work autonomously through the stages;
+  don't quiz me or wait for approval between stages.
+- Keep diffs small. Run everything you write.
 - Don't start the next stage until the current exit check passes. Update `Current stage:` in ROADMAP.
-- Don't change anything in DECISIONS.md without telling me why first.
-- New package needed? Tell me, then add it to requirements.txt.
-- Run the `rl-reviewer` subagent before every long training run.
+- Run the `rl-reviewer` subagent before every training run. Log one row per run in EXPERIMENTS.md.
+- Commit after each passing step.
+- End of each stage: append to `docs/LEARNING_LOG.md`: what was built, key concepts in plain
+  language, what broke and how it was fixed, and the check questions you'd have asked (with answers).
+- Only stop and ask me if: you want to change DECISIONS.md, you need my screen (GUI),
+  or you're stuck after 3 real attempts.
+- New package needed? That counts as asking: tell me, then add it to requirements.txt.
 
 ## Stack
 - Env: conda env `quadruped` at `/opt/homebrew/Caskroom/miniconda/base/envs/quadruped`
