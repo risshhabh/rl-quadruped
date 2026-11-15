@@ -120,3 +120,44 @@ Zero action 555 (1/10), random 87 (0/10). Held-out 20 episodes: 19/20.
 3. *ep_rew_mean in TensorBoard was ~660 at 77k, but eval gave 1136. Why the gap?* Training
    uses the stochastic policy (exploration noise) and averages the last 100 episodes,
    including older, worse ones. Eval uses the deterministic mean action from the final model.
+
+## Stage 4 — Walk forward at v_cmd=0.5 (2026-11-15)
+
+**Built:** no new modules. Stage 4 config (v_cmd 0.5, pushes off), action_rate weight
+0.05 -> 0.01, and eval output for sideways drift and final yaw.
+
+**Result:** SAC 300k steps (36 min CPU): 0.496 m/s forward, 10/10 survived, return 1228.
+Zero action 614 at 0 m/s; random 31, falls 9/10. Held-out 20 episodes: 0.493 m/s, 20/20.
+
+**Concepts**
+- *Net-positive reward is a constraint you re-check whenever the task changes.* At v_cmd=0 random
+  actions earned +0.3/step; at v_cmd=0.5 the velocity term shrank and they went to -0.25/step.
+  A policy that's losing reward every step learns to end episodes early, i.e. to fall. Measuring
+  the random baseline per term caught it before any training.
+- *Local optima:* standing still at v_cmd=0.5 earns 0.62/step with no fall risk. The velocity
+  term has a slope at vx=0 (exp with sigma^2 = 0.25), so small forward creep pays, and SAC
+  climbed out within ~20k steps (velocity term 0.22 -> 0.86).
+- *The reward is not the metric:* at 100k the velocity term was 0.994 (body-frame vx ~ 0.5) but
+  world-x speed was only 0.339 m/s. The robot walked in an arc (7 m sideways, 78 deg) because it
+  can't observe its heading and the straight term only penalizes yaw *rate*. By 300k this
+  shrank to 14 deg on its own, but it's still not corrected by design.
+- *Distribution shift, measured:* trained without pushes, the walker survives only 1/10 under
+  1.1 m/s pushes. Robustness only comes from what training showed it.
+
+**What broke**
+- Random-action reward went net negative (fixed via the action_rate weight; logged in ENV_SPEC).
+- `train.py` defaults to 1.1 m/s pushes; Stage 4 had to pass `--push-speed 0`. Caught by
+  `rl-reviewer`, verified in the run's config.json.
+- The first launch was from a session that was later restarted; the training process survived
+  and the harness reported exit -1. Always check outputs on disk, not only the exit code.
+
+**Check questions**
+1. *Why check speed in the world frame at eval when the reward uses body-frame vx?* The reward is
+   what the policy optimizes; the metric is what we actually want. Using a different measurement
+   for eval exposes ways of earning reward without doing the task (here: walking in an arc).
+2. *Why didn't the robot fix its heading itself?* Heading isn't in the observation, so the policy
+   can't tell it has turned. It can only keep yaw rate near zero, and a small bias of
+   ~0.07 rad/s costs almost nothing in the straight term.
+3. *Training stopped at the right time here. What would you watch to stop a run early?*
+   reward_terms/velocity stuck near 0.37 (standing), ep_len_mean falling (lunging and falling),
+   ent_coef collapsing while velocity is flat (exploration died).
