@@ -6,7 +6,8 @@ Status: design target. Values marked (verify) get confirmed in Stage 2.
 - URDF `a1/a1.urdf` (pybullet_data). 12 revolute motors, named `{FR,FL,RR,RL}_{hip,upper,lower}_joint`.
 - Motor order everywhere (obs, action): FR, FL, RR, RL; within a leg: hip, upper, lower.
 - Look motors up by name at load time; never hard-code indices.
-- Standing pose (verify): hip 0, upper 0.9, lower -1.8 rad.
+- Standing pose (verified Stage 2): hip 0, upper 0.9, lower -1.8 rad. Spawn height 0.269 m
+  (computed from toe positions); settles at 0.262 m under PD, max joint sag 0.051 rad.
 - Effort limits from URDF: hip 20 Nm, upper/lower 55 Nm.
 
 ## Timing
@@ -16,7 +17,7 @@ Status: design target. Values marked (verify) get confirmed in Stage 2.
 ## Action (Box(-1, 1, (12,)))
 - target_q = standing_pose + 0.3 * action
 - torque = clip(kp*(target_q - q) - kd*qdot, -limit, limit), recomputed every physics step
-- kp = 100, kd = 2 (verify). Default velocity motors disabled at reset.
+- kp = 100, kd = 2 (verified Stage 2: holds pose 10 s, tilt < 0.6 deg). Default velocity motors disabled at reset.
 
 ## Observation (body frame, each scaled to ~[-1,1])
 | Part | Size |

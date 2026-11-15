@@ -23,7 +23,9 @@ Env contract (obs/action/reward/termination): `docs/ENV_SPEC.md`. Run log: `docs
 ## Commands
 - Setup check: `python3 scripts/check_setup.py --seed 0`
 - Stage 1 SAC sanity check: `python3 scripts/sac_pendulum.py --seed 0` (~3 min)
-- Tests: `python3 -m pytest -q`
+- Tests: `python3 -m pytest -q` (Stage 2 exit check: `tests/test_robot.py`)
+- Inspect joints (GUI): `python3 scripts/inspect_robot.py` (`--headless --duration 3` to smoke-test)
+- Package: `quadruped/` installed editable (`pip3 install -e . --no-deps`); robot in `quadruped/robot.py`
 - Lint/format: `ruff check --fix . && ruff format .` (runs automatically on edited .py files)
 - Logs: `tensorboard --logdir runs`
 - Training: use `/train` (only the user starts it). Outputs go to `runs/<run_id>/`.
