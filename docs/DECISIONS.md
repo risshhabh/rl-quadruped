@@ -18,3 +18,4 @@ Don't change these without saying why. When one changes, fill in "Changed".
 | Every script takes `--seed`; training uses p.DIRECT, only inspect/eval use p.GUI | Reproducibility; GUI is slow | |
 | CPU training | MPS gives no speedup for small MLPs | |
 | torch from conda-forge, not pip | pip torch's bundled libomp clashes with conda numpy (OMP Error #15) | 2026-11-15, Stage 0 |
+| Stage 3 exit check uses pushes + reset noise and a zero-action baseline | Zero action stands forever without perturbations, so 'survives 9/10' would prove nothing; 'beat zero action on return' alone is ~impossible at v_cmd=0 | 2026-11-15, before Stage 2 (user caught it) |

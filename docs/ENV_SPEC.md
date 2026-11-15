@@ -36,6 +36,11 @@ Total: 46. Scale factors are decided in Stage 3 and recorded here.
 - - small penalties: tilt, height error, vertical bounce (vz^2), torque^2, action change^2
 - Must stay net positive per step. Every term goes in `info["reward_terms"]`.
 
+## Perturbations (Stage 3)
+- Reset noise on joint angles and random horizontal pushes on the base.
+- Magnitudes tuned so the zero-action policy falls in >= 5/10 eval episodes. Record them here.
+- Eval always reports random-action and zero-action baselines next to the policy.
+
 ## Episode end
 - terminated: base height < 0.15 m, OR tilt > 60 deg, OR trunk touches ground
 - truncated: 1000 steps reached (and not terminated)
