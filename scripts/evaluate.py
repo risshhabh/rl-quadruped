@@ -28,7 +28,8 @@ def main() -> None:
     print(
         f"{res['policy']}: return {res['mean_return']:.1f} +/- {res['std_return']:.1f}  "
         f"survived {res['survived']}/{res['episodes']}  len {res['mean_length']:.0f}  "
-        f"speed {res['mean_speed']:+.3f} m/s"
+        f"speed {res['mean_speed']:+.3f} m/s  "
+        f"y-drift {res['mean_abs_y_drift']:.2f} m  yaw {res['mean_abs_yaw_deg']:.0f} deg"
     )
     print("  per-step terms:", {k: round(v, 4) for k, v in res["reward_terms_per_step"].items()})
     if args.out:

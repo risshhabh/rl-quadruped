@@ -86,7 +86,8 @@ def main() -> None:
         print(
             f"eval {Path(name).stem:6s}: return {res['mean_return']:7.1f} +/- "
             f"{res['std_return']:5.1f}  survived {res['survived']}/10  "
-            f"speed {res['mean_speed']:+.3f} m/s"
+            f"speed {res['mean_speed']:+.3f} m/s  "
+            f"y-drift {res['mean_abs_y_drift']:.2f} m  yaw {res['mean_abs_yaw_deg']:.0f} deg"
         )
     (run_dir / "eval.json").write_text(json.dumps(results, indent=2))
 

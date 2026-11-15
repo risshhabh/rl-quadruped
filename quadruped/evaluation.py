@@ -32,11 +32,12 @@ def evaluate(policy_name: str, episodes: int, seed: int, env_kwargs: dict, gui: 
     env = A1Env(render_mode="human" if gui else None, **env_kwargs)
     policy = load_policy(policy_name, env, seed)
     returns, lengths, speeds, falls = [], [], [], 0
+    y_drifts, yaws = [], []
     term_sums = defaultdict(float)
     total_steps = 0
     for ep in range(episodes):
         obs, _ = env.reset(seed=seed + ep)
-        x0 = env.robot.base_position()[0]
+        x0, y0 = env.robot.base_position()[:2]
         ret, done, steps = 0.0, False, 0
         while not done:
             obs, r, terminated, truncated, info = env.step(policy(obs))
@@ -49,6 +50,9 @@ def evaluate(policy_name: str, episodes: int, seed: int, env_kwargs: dict, gui: 
         returns.append(ret)
         lengths.append(steps)
         speeds.append((info["base_pos"][0] - x0) / (steps * POLICY_DT))
+        y_drifts.append(abs(info["base_pos"][1] - y0))
+        orn = env.bc.getBasePositionAndOrientation(env.robot.id)[1]
+        yaws.append(abs(np.degrees(env.bc.getEulerFromQuaternion(orn)[2])))
         total_steps += steps
     env.close()
     return {
@@ -61,5 +65,7 @@ def evaluate(policy_name: str, episodes: int, seed: int, env_kwargs: dict, gui: 
         "falls": int(falls),
         "survived": episodes - int(falls),
         "mean_speed": float(np.mean(speeds)),
+        "mean_abs_y_drift": float(np.mean(y_drifts)),  # m, sideways at episode end
+        "mean_abs_yaw_deg": float(np.mean(yaws)),  # heading at episode end
         "reward_terms_per_step": {k: v / total_steps for k, v in term_sums.items()},
     }
