@@ -50,3 +50,16 @@ def test_fall_terminates(env):
     env.bc.resetBasePositionAndOrientation(env.robot.id, [0, 0, 0.2], [1, 0, 0, 0])
     _, _, terminated, truncated, _ = env.step(np.zeros(12))
     assert terminated and not truncated
+
+
+def test_pushes_are_seeded():
+    a, b = A1Env(push_speed=1.1), A1Env(push_speed=1.1)
+    a.reset(seed=7)
+    b.reset(seed=7)
+    for _ in range(200):  # first push lands at step 50-150
+        obs_a = a.step(np.zeros(12))[0]
+        obs_b = b.step(np.zeros(12))[0]
+    assert np.array_equal(obs_a, obs_b)
+    assert np.linalg.norm(a.robot.base_position()[:2]) > 0.04  # pushed: ~0.09 m, unpushed: ~0.01 m
+    a.close()
+    b.close()

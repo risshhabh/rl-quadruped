@@ -71,7 +71,7 @@ class A1:
         target = STANDING_POSE + ACTION_SCALE * np.clip(action, -1.0, 1.0)
         torque_sq = np.zeros(12)
         for _ in range(SUBSTEPS):
-            q, qd = self.joint_angles(), self.joint_velocities()
+            q, qd = self.joint_state()
             torque = np.clip(
                 self.kp * (target - q) - self.kd * qd, -self.torque_limit, self.torque_limit
             )
@@ -83,6 +83,11 @@ class A1:
         return torque_sq / SUBSTEPS
 
     # --- state ---
+    def joint_state(self) -> tuple[np.ndarray, np.ndarray]:
+        """(angles, velocities) of the 12 motors from one getJointStates call."""
+        states = self.bc.getJointStates(self.id, self.motor_ids)
+        return np.array([s[0] for s in states]), np.array([s[1] for s in states])
+
     def joint_angles(self) -> np.ndarray:
         return np.array([s[0] for s in self.bc.getJointStates(self.id, self.motor_ids)])
 

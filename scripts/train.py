@@ -79,12 +79,16 @@ def main() -> None:
     model.save(run_dir / "model")
     env.close()
 
-    res = evaluate(str(run_dir / "model.zip"), 10, 10_000, env_kwargs)
-    (run_dir / "eval.json").write_text(json.dumps(res, indent=2))
-    print(
-        f"eval: return {res['mean_return']:.1f} +/- {res['std_return']:.1f}  "
-        f"survived {res['survived']}/10  speed {res['mean_speed']:+.3f} m/s"
-    )
+    results = {}
+    for name in ("zero", "random", str(run_dir / "model.zip")):
+        res = evaluate(name, 10, 10_000, env_kwargs)
+        results["policy" if name.endswith(".zip") else name] = res
+        print(
+            f"eval {Path(name).stem:6s}: return {res['mean_return']:7.1f} +/- "
+            f"{res['std_return']:5.1f}  survived {res['survived']}/10  "
+            f"speed {res['mean_speed']:+.3f} m/s"
+        )
+    (run_dir / "eval.json").write_text(json.dumps(results, indent=2))
 
 
 if __name__ == "__main__":
