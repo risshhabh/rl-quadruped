@@ -29,9 +29,12 @@ Status: design target. Values marked (verify) get confirmed in Stage 2.
 | joint velocities | 12 |
 | previous action | 12 |
 | speed command v_cmd | 1 |
-Total: 46. Scale factors are decided in Stage 3 and recorded here.
+Total: 46. Scales: lin vel x1, ang vel x0.25, joint pos x2, joint vel x0.1, then clip +-5.
+Checked under random actions + pushes: joint vel p99 = 13 rad/s -> 1.3; 0% of values clipped.
 
-## Reward (per policy step; weights decided in Stage 3)
+## Reward (per policy step)
+Weights: velocity 1.0, straight 0.25, tilt 0.5, height 10, bounce 0.5, torque 2e-5,
+action_rate 0.05 (`quadruped/env.py`). Standing at v_cmd=0 earns ~1.25/step; random ~0.3/step.
 - + exp(-(vx - v_cmd)^2 / 0.25)  (main term, in [0,1])
 - + small term for staying straight (low yaw rate / lateral drift)
 - - small penalties: tilt, height error, vertical bounce (vz^2), torque^2, action change^2
@@ -39,7 +42,9 @@ Total: 46. Scale factors are decided in Stage 3 and recorded here.
 
 ## Perturbations (Stage 3)
 - Reset noise on joint angles and random horizontal pushes on the base.
-- Magnitudes tuned so the zero-action policy falls in >= 5/10 eval episodes. Record them here.
+- Magnitudes tuned so the zero-action policy falls in >= 5/10 eval episodes:
+  push 1.1 m/s added to base velocity, random horizontal direction, every 1-3 s; joint noise
+  +-0.1 rad at reset. Zero action: 10/10 survive at 1.0 m/s, 1/10 at 1.1 (sharp cliff).
 - Eval always reports random-action and zero-action baselines next to the policy.
 
 ## Episode end

@@ -31,7 +31,9 @@ Env contract (obs/action/reward/termination): `docs/ENV_SPEC.md`. Run log: `docs
 - Package: `quadruped/` installed editable (`pip3 install -e . --no-deps`); robot in `quadruped/robot.py`
 - Lint/format: `ruff check --fix . && ruff format .` (runs automatically on edited .py files)
 - Logs: `tensorboard --logdir runs`
-- Training: use `/train` (only the user starts it). Outputs go to `runs/<run_id>/`.
+- Training: `python3 scripts/train.py --algo sac --seed N --steps N --run-name <run_id>` in the
+  background. Claude starts runs itself in Stages 3-4 (after rl-reviewer + an EXPERIMENTS row);
+  `/train` is the user's shortcut for the same steps. Outputs go to `runs/<run_id>/`.
 
 ## Conventions
 - Every script takes `--seed`. Seed python, numpy, torch, and the env.

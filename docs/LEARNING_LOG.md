@@ -76,3 +76,47 @@ The response is slower and softer, with relatively more damping (`zeta ∝ kd/sq
 overshoot, but worse tracking under load. At 50 Hz the torque is held fixed for 20 ms while the
 light leg passes its target, causing overshoot or oscillation. The control loop must be much
 faster than the dynamics it controls.
+
+## Stage 3 — Env at v_cmd=0, train + evaluate (2026-11-15)
+
+**Built:** `quadruped/env.py` (A1Env), `quadruped/evaluation.py` + `scripts/evaluate.py`
+(zero / random / model), `scripts/train.py` (SAC/PPO, reward terms in TensorBoard, baselines in
+eval.json), `tests/test_env.py` (check_env, terminated vs truncated, reward-term sums, seeded pushes).
+
+**Result:** SAC 100k steps (19 min CPU) under 1.1 m/s pushes: return 1136, survived 9/10.
+Zero action 555 (1/10), random 87 (0/10). Held-out 20 episodes: 19/20.
+
+**Concepts**
+- *The env contract:* SB3 only sees `reset -> (obs, info)` and
+  `step -> (obs, r, terminated, truncated, info)`. Silent failures live in that contract
+  (scaling, frames, flags, signs), so it gets tests and a reviewer before any training.
+- *Baselines decide whether a test means anything:* zero action = "PD holds the pose", which
+  stands forever. Pushes were tuned until it falls (sharp cliff: 10/10 survive at 1.0 m/s,
+  1/10 at 1.1). Only then does "survives 9/10" show that SAC learned something.
+- *Reading training curves:* episode length 216 -> 764 and the action_rate penalty
+  -0.44 -> -0.03 show the policy first stops thrashing, then learns to absorb pushes.
+  The entropy coefficient falling 0.8 -> 0.014 is SAC automatically turning down exploration.
+- *Policies find strategies you didn't write:* the height penalty is 4x zero action's. The
+  policy crouches ~3 cm (lower center of mass = harder to tip), trading a tiny penalty
+  for survival.
+
+**What broke**
+- `from scripts.evaluate import ...` failed (`scripts/` isn't a package). Eval logic moved to
+  `quadruped/evaluation.py`; the script is a thin CLI.
+- Debug sliders, then a weak test assertion (`next_push > 50` was true even with no push);
+  replaced with "the robot moved > 4 cm" after measuring 9 cm pushed vs 1 cm unpushed.
+- `rl-reviewer` wasn't available until a Claude Code restart (agents load at session start);
+  ran the same checklist via a general-purpose agent instead.
+- The reviewer's joint-velocity clipping worry was checked by measurement (0% clipped), not
+  by changing the code on a guess.
+
+**Check questions**
+1. *Why does the policy's eval return have std 37 while zero action's is 369?*
+   Zero action either survives (~1200) or falls early (~150): a bimodal outcome. The policy
+   almost always survives, so its returns cluster near 1100-1200.
+2. *Training used the same push strength as eval. What could go wrong if training pushes were
+   much weaker than eval's?* The policy would never see states where it is about to tip, so it
+   has no learned recovery there (distribution shift), and eval survival would drop.
+3. *ep_rew_mean in TensorBoard was ~660 at 77k, but eval gave 1136. Why the gap?* Training
+   uses the stochastic policy (exploration noise) and averages the last 100 episodes,
+   including older, worse ones. Eval uses the deterministic mean action from the final model.
