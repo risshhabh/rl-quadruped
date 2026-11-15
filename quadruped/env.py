@@ -25,7 +25,7 @@ W_TILT = 0.5
 W_HEIGHT = 10.0
 W_BOUNCE = 0.5
 W_TORQUE = 2e-5
-W_ACTION_RATE = 0.05
+W_ACTION_RATE = 0.01  # 0.05 made random actions net negative at v_cmd=0.5
 
 MIN_HEIGHT = 0.15
 MAX_TILT = np.radians(60)

@@ -34,7 +34,9 @@ Checked under random actions + pushes: joint vel p99 = 13 rad/s -> 1.3; 0% of va
 
 ## Reward (per policy step)
 Weights: velocity 1.0, straight 0.25, tilt 0.5, height 10, bounce 0.5, torque 2e-5,
-action_rate 0.05 (`quadruped/env.py`). Standing at v_cmd=0 earns ~1.25/step; random ~0.3/step.
+action_rate 0.01 (`quadruped/env.py`; was 0.05 in Stage 3, lowered because random actions
+went net negative at v_cmd=0.5: -0.25/step -> +0.064). Standing at v_cmd=0 earns ~1.25/step;
+at v_cmd=0.5 standing earns 0.62/step and walking up to ~1.2.
 - + exp(-(vx - v_cmd)^2 / 0.25)  (main term, in [0,1])
 - + small term for staying straight (low yaw rate / lateral drift)
 - - small penalties: tilt, height error, vertical bounce (vz^2), torque^2, action change^2
