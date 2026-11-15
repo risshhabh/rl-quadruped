@@ -1,6 +1,7 @@
 """Evaluate a policy (zero, random, or a saved SB3 model) on A1Env."""
 
 import json
+import time
 from collections import defaultdict
 from pathlib import Path
 
@@ -41,6 +42,8 @@ def evaluate(policy_name: str, episodes: int, seed: int, env_kwargs: dict, gui: 
         ret, done, steps = 0.0, False, 0
         while not done:
             obs, r, terminated, truncated, info = env.step(policy(obs))
+            if gui:
+                time.sleep(POLICY_DT)  # real-time playback
             ret += r
             steps += 1
             for k, v in info["reward_terms"].items():
