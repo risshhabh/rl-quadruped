@@ -22,6 +22,7 @@ Env contract (obs/action/reward/termination): `docs/ENV_SPEC.md`. Run log: `docs
 
 ## Commands
 - Setup check: `python3 scripts/check_setup.py --seed 0`
+- Stage 1 SAC sanity check: `python3 scripts/sac_pendulum.py --seed 0` (~3 min)
 - Tests: `python3 -m pytest -q`
 - Lint/format: `ruff check --fix . && ruff format .` (runs automatically on edited .py files)
 - Logs: `tensorboard --logdir runs`
