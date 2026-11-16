@@ -100,7 +100,7 @@ at v_cmd=0.5 standing earns 0.62/step and walking up to ~1.2.
 |-----|---------|
 | `reward_terms` | every reward term, signed |
 | `base_pos` | base position in the world frame (m) |
-| `yaw` | heading in rad, 0 = the direction it faced at reset |
+| `yaw` | heading in rad, 0 = world +x |
 | `v_cmd` | the command this step's reward used |
 | `forward_speed` | body-frame vx (m/s): the quantity `v_cmd` asks for |
 | `foot_contacts` | 4 bools, FR FL RR RL: toe on the ground |
@@ -112,7 +112,8 @@ at v_cmd=0.5 standing earns 0.62/step and walking up to ~1.2.
   controls, and what the Stage 5 exit checks use.
 - `mean_speed`: progress along world x divided by time (the Stage 4 metric). It drops when the
   robot turns, which the policy can neither see nor correct (heading is not observed).
-- `speed_rmse`: RMS of `forward_speed - v_cmd` over the steps.
+- `speed_rmse`: RMS of `forward_speed - v_cmd` over an episode's steps, averaged over episodes.
+  Pushes alone put a floor of about 0.15 m/s under it.
 - `mean_abs_y_drift`, `mean_abs_yaw_deg`: sideways distance and heading at episode end.
 - `mean_heading_error_deg`: angle between heading and its target, averaged over the episode.
 - `leg_duty`: fraction of the time each foot is on the ground. `stride_hz`: touchdowns per foot
@@ -124,4 +125,4 @@ at v_cmd=0.5 standing earns 0.62/step and walking up to ~1.2.
 - `render_mode="rgb_array"`: `render()` returns a 640x400 RGB frame with the same scene and a
   drawn HUD, using PyBullet's software renderer (no window; ~130 ms per frame). Used for GIFs.
 - Styling lives in `quadruped/viewer.py` and is visual only: it never touches the physics, and
-  training (`render_mode=None`) doesn't load it.
+  with `render_mode=None` (training) none of it runs.

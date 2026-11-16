@@ -202,6 +202,8 @@ def grow_observation(source, model) -> None:
     if extra < 0:
         raise ValueError(f"can't start a {new_obs}-D policy from a {old_obs}-D one")
     target = model.policy.state_dict()
+    if target.keys() != source.policy.state_dict().keys():
+        raise ValueError("can't grow the observation between different network architectures")
     for name, weights in source.policy.state_dict().items():
         if weights.shape == target[name].shape:
             target[name] = weights.clone()
@@ -214,7 +216,7 @@ def grow_observation(source, model) -> None:
         else:
             raise ValueError(f"can't grow {name}: {tuple(weights.shape)} -> {target[name].shape}")
     model.policy.load_state_dict(target)
-    if hasattr(source, "log_ent_coef"):  # SAC's learned exploration temperature
+    if getattr(source, "log_ent_coef", None) is not None:  # SAC's learned temperature
         model.log_ent_coef.data.copy_(source.log_ent_coef.data)
 
 
@@ -224,8 +226,10 @@ def collect_without_training(model, steps: int, callbacks: list, fresh_log: bool
     Updating from a handful of transitions would fit the critic to them and wreck the policy.
     """
     gradient_steps, model.gradient_steps = model.gradient_steps, 0
-    model.learn(steps, callback=callbacks, tb_log_name="tb", reset_num_timesteps=fresh_log)
-    model.gradient_steps = gradient_steps
+    try:
+        model.learn(steps, callback=callbacks, tb_log_name="tb", reset_num_timesteps=fresh_log)
+    finally:  # an interrupt must not save a model that never updates
+        model.gradient_steps = gradient_steps
 
 
 def train(config: TrainConfig, resume: Path | None = None, final_eval: bool = True) -> Path:
@@ -284,6 +288,9 @@ def train(config: TrainConfig, resume: Path | None = None, final_eval: bool = Tr
     elif config.init_from:
         source_path = resolve_model(config.init_from)
         source = algo.load(source_path, device="cpu")
+        print(f"starting from {source_path} ({source.num_timesteps} steps)", flush=True)
+        if source_path.name != "model.zip":
+            print("  note: that is not a run's final model.zip", flush=True)
         if source.observation_space.shape == env.observation_space.shape:
             model = algo.load(
                 source_path, env=env, device="cpu", seed=config.seed, **config.hparams
