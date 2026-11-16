@@ -33,6 +33,8 @@ CAMERAS = {  # name: (distance m, yaw offset deg, pitch deg, turns with the robo
     "top": (2.6, 0.0, -80.0, False),
 }
 MAX_SPEED_SHOWN = 1.0  # m/s, full scale of the HUD speed bar
+LIGHT_DIRECTION = [0.25, -0.35, 1.0]  # from the scene toward the light
+SHADOW_SHIFT = 0.5  # shadow offset per metre of height, opposite the light
 # PyBullet window: size and a sky-colored background.
 WINDOW_OPTIONS = (
     "--width=1280 --height=800 "
@@ -162,6 +164,43 @@ class Renderer:
         self.sky = (1 - rows) * np.array(SKY_TOP) + rows * np.array(SKY_HORIZON)
         self.sky = np.broadcast_to(self.sky, (height, width, 3))
 
+    def _to_pixels(self, points: np.ndarray, view, proj) -> np.ndarray:
+        """Project world points (n, 3) to pixel coordinates (n, 2)."""
+        view_m = np.array(view).reshape(4, 4).T  # PyBullet matrices are column-major
+        proj_m = np.array(proj).reshape(4, 4).T
+        clip = (proj_m @ view_m @ np.c_[points, np.ones(len(points))].T).T
+        ndc = clip[:, :2] / clip[:, 3:4]
+        return np.c_[(ndc[:, 0] + 1) / 2 * self.width, (1 - ndc[:, 1]) / 2 * self.height]
+
+    def _shadow(self, view, proj) -> np.ndarray:
+        """Soft shadow under the trunk and feet: darkening factor per pixel, (height, width).
+
+        Drawn by projecting ground-plane shapes into the image and blurring them.
+        """
+        from PIL import Image, ImageDraw, ImageFilter
+
+        layer = Image.new("L", (self.width, self.height), 0)
+        draw = ImageDraw.Draw(layer)
+        bc, robot = self.robot.bc, self.robot
+        pos, yaw = robot.base_position(), robot.yaw()
+        offset = -SHADOW_SHIFT * pos[2] * np.array(LIGHT_DIRECTION[:2])  # away from the light
+        angles = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+
+        def blob(center, half_length: float, half_width: float, turn: float, strength: float):
+            local = np.c_[half_length * np.cos(angles), half_width * np.sin(angles)]
+            rot = np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]])
+            ring = center + local @ rot.T
+            points = self._to_pixels(np.c_[ring, np.full(len(ring), 0.001)], view, proj)
+            draw.polygon([tuple(xy) for xy in points], fill=round(255 * strength))
+
+        blob(pos[:2] + offset, 0.30, 0.15, yaw, 0.20)
+        for toe in robot.toe_ids:
+            toe_pos = np.array(bc.getLinkState(robot.id, toe)[0])
+            near = float(np.clip(1 - (toe_pos[2] - 0.02) / 0.10, 0.0, 1.0))  # fades as it lifts
+            blob(toe_pos[:2] + offset * toe_pos[2] / pos[2], 0.05, 0.05, 0.0, 0.30 * near)
+        blurred = layer.filter(ImageFilter.GaussianBlur(self.width / 110))
+        return np.asarray(blurred, dtype=np.float64) / 255
+
     def frame(self, hud: HudState | None = None) -> np.ndarray:
         """RGB frame (height, width, 3) uint8 of the current simulation state."""
         bc = self.robot.bc
@@ -173,10 +212,9 @@ class Renderer:
             self.height,
             view,
             proj,
-            shadow=1,
-            lightDirection=[0.25, -0.35, 1.0],
+            shadow=0,  # the software renderer's shadows break away from the origin; see _shadow
+            lightDirection=LIGHT_DIRECTION,
             lightColor=[1.0, 1.0, 1.0],
-            lightDistance=4.0,
             lightAmbientCoeff=0.52,
             lightDiffuseCoeff=0.38,
             lightSpecularCoeff=0.08,
@@ -186,6 +224,8 @@ class Renderer:
         rgb = np.asarray(rgba, dtype=np.float64).reshape(*shape, 4)[:, :, :3]
         depth = np.asarray(depth).reshape(shape)
         mask = np.asarray(mask).reshape(shape)
+        ground = mask == self.robot.plane
+        rgb = rgb * (1 - self._shadow(view, proj) * ground)[:, :, None]
         # Depth buffer -> metres, then fade distant ground into the horizon color.
         metres = self.far * self.near / (self.far - (self.far - self.near) * depth)
         haze = np.clip((metres - 2.5) / 9.0, 0.0, 1.0)[:, :, None] ** 0.8

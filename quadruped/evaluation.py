@@ -16,6 +16,7 @@ DEFAULT_RESET_NOISE = 0.1
 DEFAULT_PUSH_SPEED = 1.1  # zero action survives 10/10 at 1.0, 1/10 at 1.1
 
 BASELINES = ("zero", "random")
+GIF_COLORS = 160
 Policy = Callable[[np.ndarray], np.ndarray]
 
 
@@ -230,8 +231,10 @@ def save_gif(frames: list[np.ndarray], path: Path, fps: float) -> None:
     from PIL import Image
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    # One shared palette (taken from a mid-episode frame) keeps colors steady and files small.
-    palette = Image.fromarray(frames[len(frames) // 2]).quantize(64, dither=Image.Dither.NONE)
+    # One palette for the whole clip keeps colors steady and the file small. It is built from
+    # frames spread over the clip, so the HUD's accent colors get their own entries.
+    picks = [frames[i] for i in np.linspace(0, len(frames) - 1, 4).astype(int)]
+    palette = Image.fromarray(np.concatenate(picks)).quantize(GIF_COLORS, dither=Image.Dither.NONE)
     images = [
         Image.fromarray(f).quantize(palette=palette, dither=Image.Dither.NONE) for f in frames
     ]
