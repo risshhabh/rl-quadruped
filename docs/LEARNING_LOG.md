@@ -186,6 +186,7 @@ Zero action 614 at 0 m/s; random 31, falls 9/10. Held-out 20 episodes: 0.493 m/s
 | 5a | pushes on in training (from scratch, 300k) | 10/10 under 1.1 m/s pushes at 0.48 m/s (Stage 4 walker: 1/10) |
 | 5b | speed command 0-0.8 m/s, re-drawn every 3-8 s (200k) | worst speed error 0.07 m/s, 10/10 at every speed |
 | 5d | heading hold (200k) | 8 deg mean heading error under pushes, world-x speed = forward speed |
+| 5c | friction, payload, motor strength randomized (150k: failed 17/20; resumed to 300k) | 19/20 held-out with everything on (5d model: 18/20) |
 | 5p | PPO instead of SAC on the Stage 4 task (3M) | same result as SAC with 10x the steps |
 
 **Concepts**
@@ -224,6 +225,10 @@ Zero action 614 at 0 m/s; random 31, falls 9/10. Held-out 20 episodes: 0.493 m/s
   those noisy evals, so re-evaluate it before quoting it.
 
 **What broke**
+- Stage 5c missed its exit check by one episode at 150k steps (17/20, needed 18). Continued
+  the same run to 300k with `--resume` and it passed (19/20). With 20 episodes, one fall is 5
+  points: this pass and that fail are inside each other's noise, so the claim is only "no
+  worse than before randomization". It also walks slower at 0.5 m/s (0.43 vs 0.50).
 - Two runs launched together crawled at 45 steps/s instead of 140: the laptop was on battery in
   low power mode and three jobs shared four fast cores. Aborted and relaunched with
   `--torch-threads`; logged as ABORTED rows. Plugging in doubled the speed.

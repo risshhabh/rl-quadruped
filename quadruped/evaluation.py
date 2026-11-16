@@ -10,6 +10,7 @@ import numpy as np
 from quadruped.env import POLICY_DT, A1Env
 from quadruped.robot import LEGS
 from quadruped.runs import checkpoints, load_config, load_scalars, resolve_model
+from quadruped.viewer import BLUE, INK, ORANGE, PANEL
 
 # Eval perturbations for the Stage 3/4 exit checks (see ENV_SPEC "Perturbations").
 DEFAULT_RESET_NOISE = 0.1
@@ -234,7 +235,11 @@ def save_gif(frames: list[np.ndarray], path: Path, fps: float) -> None:
     # One palette for the whole clip keeps colors steady and the file small. It is built from
     # frames spread over the clip, so the HUD's accent colors get their own entries.
     picks = [frames[i] for i in np.linspace(0, len(frames) - 1, 4).astype(int)]
-    palette = Image.fromarray(np.concatenate(picks)).quantize(GIF_COLORS, dither=Image.Dither.NONE)
+    width = frames[0].shape[1]
+    # The HUD's accents cover few pixels; give each a band so the palette keeps them exact.
+    accents = [np.full((24, width, 3), c, dtype=np.uint8) for c in (BLUE, ORANGE, INK, PANEL)]
+    source = Image.fromarray(np.concatenate(picks + accents))
+    palette = source.quantize(GIF_COLORS, dither=Image.Dither.NONE)
     images = [
         Image.fromarray(f).quantize(palette=palette, dither=Image.Dither.NONE) for f in frames
     ]

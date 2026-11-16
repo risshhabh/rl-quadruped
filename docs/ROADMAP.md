@@ -1,6 +1,6 @@
 # Roadmap
 
-Current stage: 5c — physics randomization
+Current stage: 6 — optional (Stage 5 complete)
 
 Don't start a stage until the previous exit check passes.
 
@@ -14,7 +14,7 @@ Don't start a stage until the previous exit check passes.
 | 5a | Robust walk: v_cmd=0.5 trained under 1.1 m/s pushes | under 1.1 m/s eval pushes: survives >= 8/10 AND forward speed (body frame) > 0.3 m/s. The Stage 4 walker survives 1/10 | done 2026-11-15 (10/10, 0.479 m/s; held-out 20/20) |
 | 5b | Speed-conditioned walker: v_cmd drawn from [0, 0.8] m/s per episode and re-drawn mid-episode | one model, no pushes, at each v_cmd in {0, 0.2, 0.4, 0.6, 0.8}: \|forward speed - v_cmd\| < 0.1 m/s and >= 9/10 survive; and it still passes the 5a check at v_cmd=0.5 | done 2026-11-15 (worst speed error 0.07 m/s, 10/10 at every speed; 5a check 10/10) |
 | 5d | Heading hold: heading error observed and rewarded (47-D), start heading turned by up to 1 rad | with 1.1 m/s pushes over 10 episodes: mean heading error < 15 deg (it includes the turned start) AND world-x speed within 0.1 m/s of forward speed; still survives >= 9/10 | done 2026-11-15 (8 deg, world-x 0.489 vs forward 0.497 m/s, 10/10) |
-| 5c | Physics randomization: friction, payload, motor strength re-drawn every episode | on 20 held-out episodes with randomized physics + pushes: survives >= 18/20, and no worse than the 5d model under the same conditions | |
+| 5c | Physics randomization: friction, payload, motor strength re-drawn every episode | on 20 held-out episodes with randomized physics + pushes: survives >= 18/20, and no worse than the 5d model under the same conditions | done 2026-11-15 (19/20 at 300k vs 5d's 18/20; failed 17/20 at 150k) |
 | 5p | Side study (no gate): PPO with 8 envs vs SAC on the Stage 4 task at equal wall-clock | comparison logged in EXPERIMENTS.md | done 2026-11-15 (same result, 10x the steps, similar wall-clock) |
 | 6 | Optional, each needs a sign-off first: a gait term in the reward (stride is a fast 8 Hz shuffle), TQC/CrossQ (new package `sb3-contrib`), MuJoCo port (new package) | — | |
 

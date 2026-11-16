@@ -63,6 +63,9 @@ def main() -> None:
     parser.add_argument("--record", type=Path, help="GIF of one episode (no window needed)")
     parser.add_argument("--record-seconds", type=float, help="stop the plot/GIF episode early")
     parser.add_argument(
+        "--record-every", type=int, default=2, help="GIF: keep every Nth step (2 = 25 fps)"
+    )
+    parser.add_argument(
         "--checkpoints",
         action="store_true",
         help="evaluate every checkpoint of the run and write its eval_history.json",
@@ -108,6 +111,7 @@ def main() -> None:
             args.schedule,
             args.record,
             args.record_seconds,
+            frame_every=args.record_every,
             heading_schedule=heading,
         )
         outcome = "fell" if episode["fell"] else "survived"
