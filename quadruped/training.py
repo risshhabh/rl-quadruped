@@ -318,7 +318,8 @@ def train(config: TrainConfig, resume: Path | None = None, final_eval: bool = Tr
         interrupted = True
     finally:
         signal.signal(signal.SIGTERM, previous_handler)
-    model.logger.dump(model.num_timesteps)  # flush what was recorded after the last log line
+    if getattr(model, "_logger", None) is not None:  # unset if stopped before the first step
+        model.logger.dump(model.num_timesteps)  # flush what was recorded after the last dump
     minutes = (time.time() - start) / 60
     trained = model.num_timesteps - done_before
     model.save(run_dir / "model")
