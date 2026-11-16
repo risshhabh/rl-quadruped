@@ -80,7 +80,20 @@ at v_cmd=0.5 standing earns 0.62/step and walking up to ~1.2.
   effort-limit clip, so a strong motor still never exceeds the URDF limit.
 - The draw is returned in `reset()`'s info as `info["physics"]`.
 - Random draws at reset happen in a fixed order (joint noise, first push time, command,
-  physics), so turning a feature on never changes the seeds of the ones before it.
+  physics, start heading), so turning a feature on never changes the seeds of the ones before it.
+
+## Heading hold (Stage 5d; changes DECISIONS.md, approved 2026-11-15)
+`heading_hold=True` lets the robot hold a course and be steered. Off by default.
+
+- Observation grows to 47: the last entry is the heading error in rad,
+  `wrap(heading_cmd - yaw)` in (-pi, pi]. Positive means the target is to the left.
+- Reward gains `heading = 0.5 * (1 - |error| / pi)`: 0.5 when facing the target, 0 when facing
+  away. Standing at v_cmd=0.5 then earns about 1.1/step and walking on course about 1.75.
+- Target heading is 0 (world +x). At reset the robot is turned by a random +-1.0 rad, so every
+  episode starts with a correction to make; pushes add more.
+- `reset(options={"heading_schedule": [(time_s, heading_rad), ...]})` scripts the target.
+- A 46-D model can be fine-tuned into this env: `train.py --init-from <run> --heading-hold`
+  widens the first layers with zero weights, so the policy starts out unchanged.
 
 ## Info (every step)
 | Key | Meaning |
@@ -92,6 +105,7 @@ at v_cmd=0.5 standing earns 0.62/step and walking up to ~1.2.
 | `forward_speed` | body-frame vx (m/s): the quantity `v_cmd` asks for |
 | `foot_contacts` | 4 bools, FR FL RR RL: toe on the ground |
 | `pushed` | whether a push was applied at the start of this step |
+| `heading_cmd` | target heading (rad) this step's heading reward used |
 
 ## Eval metrics (`quadruped/evaluation.py`)
 - `mean_forward_speed`: body-frame vx averaged over the episode. This is what the speed command
@@ -100,6 +114,7 @@ at v_cmd=0.5 standing earns 0.62/step and walking up to ~1.2.
   robot turns, which the policy can neither see nor correct (heading is not observed).
 - `speed_rmse`: RMS of `forward_speed - v_cmd` over the steps.
 - `mean_abs_y_drift`, `mean_abs_yaw_deg`: sideways distance and heading at episode end.
+- `mean_heading_error_deg`: angle between heading and its target, averaged over the episode.
 - `leg_duty`: fraction of the time each foot is on the ground. `stride_hz`: touchdowns per foot
   per second. A leg near 0 is being carried, not used.
 

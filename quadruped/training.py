@@ -191,6 +191,33 @@ def make_env(config: TrainConfig, n_envs: int):
     )
 
 
+def grow_observation(source, model) -> None:
+    """Copy `source`'s weights into `model`, whose observation has extra entries at the end.
+
+    Every first-layer weight gets zero columns for the new entries, so the grown model starts
+    out acting (and valuing) exactly like the source and then learns to use the new inputs.
+    """
+    old_obs, new_obs = source.observation_space.shape[0], model.observation_space.shape[0]
+    extra = new_obs - old_obs
+    if extra < 0:
+        raise ValueError(f"can't start a {new_obs}-D policy from a {old_obs}-D one")
+    target = model.policy.state_dict()
+    for name, weights in source.policy.state_dict().items():
+        if weights.shape == target[name].shape:
+            target[name] = weights.clone()
+        elif weights.dim() == 2 and weights.shape[1] + extra == target[name].shape[1]:
+            # Inputs are [observation, (action for critics)]: insert zeros after the observation.
+            grown = torch.zeros_like(target[name])
+            grown[:, :old_obs] = weights[:, :old_obs]
+            grown[:, new_obs:] = weights[:, old_obs:]
+            target[name] = grown
+        else:
+            raise ValueError(f"can't grow {name}: {tuple(weights.shape)} -> {target[name].shape}")
+    model.policy.load_state_dict(target)
+    if hasattr(source, "log_ent_coef"):  # SAC's learned exploration temperature
+        model.log_ent_coef.data.copy_(source.log_ent_coef.data)
+
+
 def collect_without_training(model, steps: int, callbacks: list, fresh_log: bool) -> None:
     """Fill SAC's empty replay buffer with the current policy's experience before updating.
 
@@ -255,13 +282,20 @@ def train(config: TrainConfig, resume: Path | None = None, final_eval: bool = Tr
             else:
                 needs_refill = True
     elif config.init_from:
-        model = algo.load(
-            resolve_model(config.init_from),
-            env=env,
-            device="cpu",
-            seed=config.seed,
-            **config.hparams,
-        )
+        source_path = resolve_model(config.init_from)
+        source = algo.load(source_path, device="cpu")
+        if source.observation_space.shape == env.observation_space.shape:
+            model = algo.load(
+                source_path, env=env, device="cpu", seed=config.seed, **config.hparams
+            )
+        else:  # the env gained observations (e.g. heading_hold): widen the first layers
+            model = algo("MlpPolicy", env, seed=config.seed, device="cpu", **config.hparams)
+            grow_observation(source, model)
+            print(
+                f"grew the observation {source.observation_space.shape[0]} -> "
+                f"{env.observation_space.shape[0]} (new inputs start with zero weight)",
+                flush=True,
+            )
         model.num_timesteps = 0
         if config.algo == "sac":
             model.learning_starts = 0  # no random-action warm-up: the policy already walks

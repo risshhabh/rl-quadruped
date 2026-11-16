@@ -15,6 +15,7 @@ Examples:
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 from quadruped.cli import add_env_args, env_kwargs_from_args, parse_schedule
@@ -49,6 +50,12 @@ def main() -> None:
         type=parse_schedule,
         metavar="T:V,...",
         help="scripted speed command: TIME:SPEED pairs, e.g. 0:0,4:0.5,10:0.8",
+    )
+    parser.add_argument(
+        "--heading-schedule",
+        type=parse_schedule,
+        metavar="T:DEG,...",
+        help="scripted heading target in degrees (heading-hold models), e.g. 0:0,8:45",
     )
     parser.add_argument("--gui", action="store_true", help="watch in the PyBullet window")
     parser.add_argument("--out", type=Path, help="write results JSON here")
@@ -90,9 +97,18 @@ def main() -> None:
         print(f"wrote {out}")
         return
 
+    heading = [(t, math.radians(deg)) for t, deg in args.heading_schedule or []]
+    if heading and not env_kwargs.get("heading_hold"):
+        parser.error("--heading-schedule needs a model trained with --heading-hold")
     if args.plot or args.record:
         episode = trace_episode(
-            args.policy, args.seed, env_kwargs, args.schedule, args.record, args.record_seconds
+            args.policy,
+            args.seed,
+            env_kwargs,
+            args.schedule,
+            args.record,
+            args.record_seconds,
+            heading_schedule=heading,
         )
         outcome = "fell" if episode["fell"] else "survived"
         print(
@@ -109,7 +125,15 @@ def main() -> None:
             print(f"wrote {plot_rollout(episode['trace'], args.plot, title)}")
 
     if args.episodes > 0:
-        res = evaluate(args.policy, args.episodes, args.seed, env_kwargs, args.gui, args.schedule)
+        res = evaluate(
+            args.policy,
+            args.episodes,
+            args.seed,
+            env_kwargs,
+            args.gui,
+            args.schedule,
+            heading_schedule=heading,
+        )
         print(format_result(res))
         print(f"  speed RMSE {res['speed_rmse']:.3f} m/s  len {res['mean_length']:.0f}")
         legs = "  ".join(f"{leg} {duty:.2f}" for leg, duty in res["leg_duty"].items())

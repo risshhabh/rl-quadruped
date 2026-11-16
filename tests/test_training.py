@@ -89,3 +89,33 @@ def test_ppo_run(runs_dir):
     run_dir = train(config, final_eval=False)
     assert json.loads((run_dir / "config.json").read_text())["n_envs"] == 2
     assert (run_dir / "model.zip").exists()
+
+
+def test_fine_tune_into_a_wider_observation_starts_from_the_same_policy(runs_dir):
+    """Turning on heading_hold adds an input; the grown policy must act like the source at first."""
+    import numpy as np
+    from stable_baselines3 import SAC
+
+    from quadruped.env import A1Env
+    from quadruped.training import grow_observation
+
+    source_dir = train(small_config(steps=200, eval_every=0), final_eval=False)
+    source = SAC.load(source_dir / "model.zip", device="cpu")
+    env = A1Env(heading_hold=True, **ENV)
+    grown = SAC("MlpPolicy", env, device="cpu")
+    grow_observation(source, grown)
+
+    obs, _ = env.reset(seed=0)
+    wide = np.tile(obs, (3, 1))
+    wide[:, -1] = [-1.0, 0.0, 2.0]  # the new input has zero weight: it can't matter yet
+    actions = grown.predict(wide, deterministic=True)[0]
+    assert np.allclose(actions, source.predict(obs[:46], deterministic=True)[0], atol=1e-6)
+    assert grown.log_ent_coef.item() == pytest.approx(source.log_ent_coef.item())
+    env.close()
+
+    heading_env = {**ENV, "heading_hold": True}
+    tuned = train(
+        small_config(run_name="heading", env=heading_env, init_from=str(source_dir), hparams={}),
+        final_eval=False,
+    )
+    assert SAC.load(tuned / "model.zip", device="cpu").observation_space.shape == (47,)

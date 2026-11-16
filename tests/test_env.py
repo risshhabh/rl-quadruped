@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from stable_baselines3.common.env_checker import check_env
 
-from quadruped.env import EPISODE_STEPS, PAYLOAD_RANGE, A1Env
+from quadruped.env import EPISODE_STEPS, HEADING_RESET_RANGE, PAYLOAD_RANGE, A1Env
 
 
 @pytest.fixture
@@ -200,3 +200,38 @@ def test_rgb_array_render_follows_the_robot():
     assert frame.shape == (320, 480, 3) and frame.dtype == np.uint8
     assert frame.std() > 10  # an actual picture, not a blank frame
     env.close()
+
+
+def test_heading_hold_adds_an_observation_and_a_reward_term():
+    env = A1Env(heading_hold=True)
+    assert env.observation_space.shape == (47,)
+    obs, _ = env.reset(seed=0)
+    start_yaw = env.robot.yaw()
+    assert 0.05 < abs(start_yaw) <= HEADING_RESET_RANGE  # starts turned away from the target
+    assert obs[-1] == pytest.approx(-start_yaw, abs=1e-6)  # error = target (0) - yaw
+    _, reward, _, _, info = env.step(np.zeros(12))
+    expected = 0.5 * (1 - abs(env.heading_error()) / np.pi)
+    assert info["reward_terms"]["heading"] == pytest.approx(expected, abs=1e-3)
+    assert reward == pytest.approx(sum(info["reward_terms"].values()))
+    check_env(env, warn=True)
+    env.close()
+
+
+def test_heading_error_wraps_and_follows_a_schedule():
+    env = A1Env(heading_hold=True)
+    obs, _ = env.reset(seed=0, options={"heading_schedule": [(0.0, 3.0), (0.04, -3.0)]})
+    env.robot.set_base_yaw(-3.0)
+    # From -3.0 to +3.0 the short way round is 0.28 rad to the right, not 6 rad to the left.
+    assert env.heading_error() == pytest.approx(-(2 * np.pi - 6.0))
+    for _ in range(2):
+        obs, _, _, _, info = env.step(np.zeros(12))
+    assert info["heading_cmd"] == 3.0 and env.heading_cmd == -3.0  # switched after 0.04 s
+    assert obs[-1] == pytest.approx(env.heading_error(), abs=1e-6)
+    env.close()
+
+
+def test_without_heading_hold_nothing_changes(env):
+    obs, _ = env.reset(seed=0)
+    assert obs.shape == (46,) and env.robot.yaw() == 0.0
+    _, _, _, _, info = env.step(np.zeros(12))
+    assert "heading" not in info["reward_terms"]

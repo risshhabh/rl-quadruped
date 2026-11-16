@@ -28,6 +28,10 @@ W_HEIGHT = 10.0
 W_BOUNCE = 0.5
 W_TORQUE = 2e-5
 W_ACTION_RATE = 0.01  # 0.05 made random actions net negative at v_cmd=0.5
+W_HEADING = 0.5  # only with heading_hold
+
+# Heading hold: the robot starts each episode turned by up to this much from its target heading.
+HEADING_RESET_RANGE = 1.0  # rad
 
 MIN_HEIGHT = 0.15
 MAX_TILT = np.radians(60)
@@ -44,6 +48,10 @@ class A1Env(gym.Env):
     With a range, cmd_interval_s=(low, high) also re-draws the command every few seconds
     inside an episode, so the policy sees speed changes. For a scripted episode pass
     reset(options={"v_cmd_schedule": [(time_s, v_cmd), ...]}).
+
+    heading_hold=True adds the heading error (target heading - yaw) as a 47th observation and
+    a reward for facing the target, so the robot can hold its course and be steered:
+    reset(options={"heading_schedule": [(time_s, heading_rad), ...]}).
     """
 
     metadata = {"render_modes": ["human", "rgb_array"], "render_fps": int(1 / POLICY_DT)}
@@ -56,6 +64,7 @@ class A1Env(gym.Env):
         push_interval_s: tuple[float, float] = (1.0, 3.0),
         cmd_interval_s: Sequence[float] | None = None,
         randomize_physics: bool = False,
+        heading_hold: bool = False,
         render_mode: str | None = None,
     ):
         if render_mode not in (None, *self.metadata["render_modes"]):
@@ -77,17 +86,21 @@ class A1Env(gym.Env):
         self.push_speed = push_speed
         self.push_interval_s = push_interval_s
         self.randomize_physics = randomize_physics
+        self.heading_hold = heading_hold
+        self.heading_cmd = 0.0  # target heading, rad about world z
         self.render_mode = render_mode
         mode = p.GUI if render_mode == "human" else p.DIRECT
         self.bc = BulletClient(connection_mode=mode)
         self.robot = A1(self.bc)
         self.action_space = spaces.Box(-1.0, 1.0, (12,), np.float32)
-        self.observation_space = spaces.Box(-OBS_CLIP, OBS_CLIP, (46,), np.float32)
+        obs_size = 47 if heading_hold else 46
+        self.observation_space = spaces.Box(-OBS_CLIP, OBS_CLIP, (obs_size,), np.float32)
         self.prev_action = np.zeros(12)
         self.steps = 0
         self.next_push = -1  # set by reset()
         self.next_cmd = -1
         self.cmd_schedule: list[tuple[int, float]] | None = None
+        self.heading_schedule: list[tuple[int, float]] = []
         self.physics: dict = {}
 
     def _schedule_push(self) -> None:
@@ -114,6 +127,16 @@ class A1Env(gym.Env):
                 interval = self.np_random.uniform(lo, hi)
                 self.next_cmd = self.steps + max(1, round(interval / POLICY_DT))
 
+    def heading_error(self) -> float:
+        """Target heading minus yaw, wrapped to (-pi, pi]. Positive: the target is to the left."""
+        error = self.heading_cmd - self.robot.yaw()
+        return float(np.arctan2(np.sin(error), np.cos(error)))
+
+    def _update_heading(self) -> None:
+        """Apply a scripted heading target, like _update_command before the observation."""
+        while self.heading_schedule and self.heading_schedule[0][0] <= self.steps:
+            self.heading_cmd = self.heading_schedule.pop(0)[1]
+
     def _draw_physics(self) -> None:
         self.physics = {
             "friction_scale": float(self.np_random.uniform(*FRICTION_SCALE_RANGE)),
@@ -133,6 +156,7 @@ class A1Env(gym.Env):
                 self.robot.joint_velocities() * JOINT_VEL_SCALE,
                 self.prev_action,
                 [self.v_cmd],
+                [self.heading_error()] if self.heading_hold else [],
             ]
         )
         return np.clip(obs, -OBS_CLIP, OBS_CLIP).astype(np.float32)
@@ -153,6 +177,16 @@ class A1Env(gym.Env):
         self._update_command()
         if self.randomize_physics:
             self._draw_physics()
+        self.heading_cmd = 0.0
+        self.heading_schedule = sorted(
+            (round(t / POLICY_DT), float(h)) for t, h in (options or {}).get("heading_schedule", [])
+        )
+        if self.heading_hold:
+            # Start turned away from the target, so the policy practices turning back to it.
+            self.robot.set_base_yaw(
+                self.np_random.uniform(-HEADING_RESET_RANGE, HEADING_RESET_RANGE)
+            )
+            self._update_heading()
         return self._obs(), {"v_cmd": self.v_cmd, "physics": self.physics}
 
     def step(self, action):
@@ -177,6 +211,9 @@ class A1Env(gym.Env):
             "torque": -W_TORQUE * torque_sq.sum(),
             "action_rate": -W_ACTION_RATE * np.sum((action - self.prev_action) ** 2),
         }
+        if self.heading_hold:
+            # Linear, so there is a slope toward the target from any heading.
+            terms["heading"] = W_HEADING * (1 - abs(self.heading_error()) / np.pi)
         terms = {k: float(v) for k, v in terms.items()}
         reward = sum(terms.values())
         self.prev_action = action
@@ -193,10 +230,12 @@ class A1Env(gym.Env):
             "forward_speed": float(lin_vel[0]),  # body frame, what v_cmd asks for
             "foot_contacts": self.robot.foot_contacts(),
             "pushed": bool(pushed),
+            "heading_cmd": self.heading_cmd,
         }
         if self.render_mode == "human":
             self._follow_camera()
         self._update_command()
+        self._update_heading()
         return self._obs(), float(reward), terminated, truncated, info
 
     def _follow_camera(self) -> None:

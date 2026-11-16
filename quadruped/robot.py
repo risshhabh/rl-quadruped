@@ -75,6 +75,13 @@ class A1:
             self.id, self.motor_ids, p.VELOCITY_CONTROL, forces=np.zeros(12)
         )
 
+    def set_base_yaw(self, yaw: float) -> None:
+        """Turn the base in place to face `yaw` (rad about world z), keeping its position."""
+        pos = self.bc.getBasePositionAndOrientation(self.id)[0]
+        self.bc.resetBasePositionAndOrientation(
+            self.id, pos, self.bc.getQuaternionFromEuler([0, 0, yaw])
+        )
+
     def set_physics(
         self,
         friction_scale: float = 1.0,

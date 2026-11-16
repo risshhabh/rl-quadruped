@@ -28,12 +28,22 @@ Env contract (obs/action/reward/termination): `docs/ENV_SPEC.md`. Run log: `docs
 - Stage 1 SAC sanity check: `python3 scripts/sac_pendulum.py --seed 0` (~3 min)
 - Tests: `python3 -m pytest -q` (Stage 2 exit check: `tests/test_robot.py`)
 - Inspect joints (GUI): `python3 scripts/inspect_robot.py` (`--headless --duration 3` to smoke-test)
-- Package: `quadruped/` installed editable (`pip3 install -e . --no-deps`); robot in `quadruped/robot.py`
+- Package: `quadruped/` installed editable (`pip3 install -e . --no-deps`): `robot.py` (A1 + PD),
+  `env.py`, `training.py`, `evaluation.py`, `runs.py` (run dirs), `plotting.py`, `cli.py` (env flags)
 - Lint/format: `ruff check --fix . && ruff format .` (runs automatically on edited .py files)
-- Logs: `tensorboard --logdir runs`
+- Logs: `tensorboard --logdir runs`; `python3 scripts/list_runs.py` (table of all runs);
+  `python3 scripts/plot_run.py runs/<run_id> [more runs] [--x minutes]` (training curves PNG)
 - Training: `python3 scripts/train.py --algo sac --seed N --steps N --run-name <run_id>` in the
-  background. Claude starts runs itself in Stages 3-4 (after rl-reviewer + an EXPERIMENTS row);
+  background. Claude starts runs itself from Stage 3 on (after rl-reviewer + an EXPERIMENTS row);
   `/train` is the user's shortcut for the same steps. Outputs go to `runs/<run_id>/`.
+  Env flags: `--v-cmd V` or `--v-cmd LOW HIGH [--cmd-interval LOW HIGH]`, `--push-speed`,
+  `--reset-noise`, `--randomize-physics`, `--heading-hold`. Also `--resume runs/<run_id>
+  --steps <new total>`, `--init-from runs/<run_id>` (fine-tune), `--hp key=value`,
+  `--torch-threads N`.
+- Evaluation: `python3 scripts/evaluate.py --policy zero|random|runs/<run_id>` (a model defaults
+  to the env it was trained in). `--gui` to watch, `--plot out.png` (speed/heading/gait/path),
+  `--record out.gif`, `--schedule 0:0,4:0.5` (scripted speed), `--checkpoints` (learning curve).
+  `python3 scripts/sweep.py --policy ... --param v_cmd|push_speed --values ...` compares policies.
 
 ## Conventions
 - Every script takes `--seed`. Seed python, numpy, torch, and the env.
@@ -53,3 +63,9 @@ Env contract (obs/action/reward/termination): `docs/ENV_SPEC.md`. Run log: `docs
 - A1 URDF effort limits: hip 20 Nm, upper/lower 55 Nm. Clip PD torque to these.
 - Joint limits: hip +-0.80, upper -1.05..4.19, lower -2.70..-0.92 rad.
 - `runs/` is gitignored and protected by a hook; don't delete it.
+- SAC trains at ~140 steps/s on mains power but ~45-80 on battery in low power mode, or when
+  several runs share the 4 fast cores. Check `pmset -g batt` before a long run; for concurrent
+  runs pass `--torch-threads` (and `--vec-env dummy` for PPO).
+- `tests/test_env.py::test_golden_rollout_unchanged` pins the fixed-command dynamics that the
+  Stage 3-4 models were trained on. If it fails, old runs no longer reproduce: fix the env, don't
+  re-record the file.

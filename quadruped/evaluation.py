@@ -42,9 +42,14 @@ def run_episode(
     keep_trace: bool = False,
     on_step: Callable[[], None] | None = None,
     max_steps: int | None = None,
+    heading_schedule: list[tuple[float, float]] | None = None,
 ) -> dict:
     """Roll out one episode and measure it. keep_trace adds per-step arrays under "trace"."""
-    options = {"v_cmd_schedule": v_cmd_schedule} if v_cmd_schedule else None
+    options = {}
+    if v_cmd_schedule:
+        options["v_cmd_schedule"] = v_cmd_schedule
+    if heading_schedule:
+        options["heading_schedule"] = heading_schedule
     obs, _ = env.reset(seed=seed, options=options)
     x0, y0 = env.robot.base_position()[:2]
     ret, done, terminated = 0.0, False, False
@@ -55,7 +60,7 @@ def run_episode(
         ret += reward
         for k, v in info["reward_terms"].items():
             term_sums[k] += v
-        for key in ("forward_speed", "v_cmd", "foot_contacts", "pushed", "yaw"):
+        for key in ("forward_speed", "v_cmd", "foot_contacts", "pushed", "yaw", "heading_cmd"):
             rows[key].append(info[key])
         rows["pos"].append(info["base_pos"])
         if on_step is not None:
@@ -69,6 +74,8 @@ def run_episode(
     contacts = np.array(rows["foot_contacts"])
     pos = np.array(rows["pos"])
     touchdowns = np.sum(~contacts[:-1] & contacts[1:])
+    yaw, heading_cmd = np.array(rows["yaw"]), np.array(rows["heading_cmd"])
+    heading_error = np.arctan2(np.sin(heading_cmd - yaw), np.cos(heading_cmd - yaw))
     episode = {
         "seed": seed,
         "return": float(ret),
@@ -80,6 +87,8 @@ def run_episode(
         "speed_rmse": float(np.sqrt(np.mean((speed - v_cmd) ** 2))),
         "y_drift": float(abs(pos[-1, 1] - y0)),
         "yaw_deg": float(abs(np.degrees(rows["yaw"][-1]))),
+        # Mean angle between the heading and its target (0 = the +x axis unless scripted).
+        "heading_error_deg": float(np.degrees(np.abs(heading_error)).mean()),
         "duty_factor": float(contacts.mean()),  # fraction of the time a foot is down
         "leg_duty": [float(d) for d in contacts.mean(axis=0)],  # per leg: FR, FL, RR, RL
         "stride_hz": float(touchdowns / 4 / duration),  # touchdowns per foot per second
@@ -93,7 +102,8 @@ def run_episode(
             "height": pos[:, 2],
             "x": pos[:, 0],
             "y": pos[:, 1],
-            "yaw": np.array(rows["yaw"]),
+            "yaw": yaw,
+            "heading_cmd": heading_cmd,
             "foot_contacts": contacts,
             "pushed": np.array(rows["pushed"]),
             "standing_height": env.robot.standing_height,
@@ -131,6 +141,7 @@ def summarize(policy_name: str, env_kwargs: dict, episodes: list[dict]) -> dict:
         "speed_rmse": mean("speed_rmse"),
         "mean_abs_y_drift": mean("y_drift"),  # m, sideways at episode end
         "mean_abs_yaw_deg": mean("yaw_deg"),  # heading at episode end
+        "mean_heading_error_deg": mean("heading_error_deg"),  # average over the episode
         "duty_factor": mean("duty_factor"),
         "leg_duty": {leg: mean_leg_duty[i] for i, leg in enumerate(LEGS)},
         "stride_hz": mean("stride_hz"),
@@ -149,6 +160,7 @@ def evaluate(
     gui: bool = False,
     v_cmd_schedule: list[tuple[float, float]] | None = None,
     policy_name: str | None = None,
+    heading_schedule: list[tuple[float, float]] | None = None,
 ) -> dict:
     """Run `episodes` episodes with seeds seed, seed+1, ... and return the summary.
 
@@ -159,7 +171,14 @@ def evaluate(
         act = load_policy(policy, env, seed) if isinstance(policy, str) else policy
         on_step = (lambda: time.sleep(POLICY_DT)) if gui else None  # real-time playback
         results = [
-            run_episode(env, act, seed + ep, v_cmd_schedule, on_step=on_step)
+            run_episode(
+                env,
+                act,
+                seed + ep,
+                v_cmd_schedule,
+                on_step=on_step,
+                heading_schedule=heading_schedule,
+            )
             for ep in range(episodes)
         ]
     finally:
@@ -176,6 +195,7 @@ def trace_episode(
     gif: Path | None = None,
     seconds: float | None = None,
     frame_every: int = 2,
+    heading_schedule: list[tuple[float, float]] | None = None,
 ) -> dict:
     """One episode with per-step traces (for plot_rollout); `gif` also records a video.
 
@@ -197,6 +217,7 @@ def trace_episode(
             keep_trace=True,
             on_step=grab_frame if gif else None,
             max_steps=None if seconds is None else round(seconds / POLICY_DT),
+            heading_schedule=heading_schedule,
         )
     finally:
         env.close()
@@ -264,5 +285,6 @@ def format_result(res: dict, label: str | None = None) -> str:
         f"survived {res['survived']}/{res['episodes']}  "
         f"forward {res['mean_forward_speed']:+.3f} m/s (cmd {res['mean_v_cmd']:.2f})  "
         f"world-x {res['mean_speed']:+.3f} m/s  "
-        f"y-drift {res['mean_abs_y_drift']:.2f} m  yaw {res['mean_abs_yaw_deg']:.0f} deg"
+        f"y-drift {res['mean_abs_y_drift']:.2f} m  "
+        f"off heading {res['mean_heading_error_deg']:.0f} deg"
     )

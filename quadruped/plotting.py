@@ -15,7 +15,7 @@ SURFACE, INK, INK_SOFT, MUTED = "#fcfcfb", "#0b0b0b", "#52514e", "#898781"
 GRID, AXIS = "#e1e0d9", "#c3c2b7"
 # Fixed categorical order: a series keeps its color whatever else is on the chart.
 SERIES = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948")
-POSITIVE_TERMS = ("velocity", "straight")
+POSITIVE_TERMS = ("velocity", "straight", "heading")
 PENALTY_TERMS = ("tilt", "height", "bounce", "torque", "action_rate")
 TERM_COLORS = dict(zip(POSITIVE_TERMS + PENALTY_TERMS, SERIES, strict=False))
 
@@ -187,16 +187,23 @@ def plot_rollout(trace: dict, out: Path, title: str = "") -> Path:
     """One episode over time: speed vs command, base height, gait diagram, top-down path."""
     t = trace["t"]
     dt = float(t[0])
-    fig = plt.figure(figsize=(11, 7.2))
-    grid = fig.add_gridspec(3, 2, width_ratios=[2.4, 1], height_ratios=[1.3, 0.8, 1])
+    fig = plt.figure(figsize=(11, 8.8))
+    ratios = [1.3, 0.8, 0.8, 1]
+    grid = fig.add_gridspec(4, 2, width_ratios=[2.4, 1], height_ratios=ratios)
     ax_speed = fig.add_subplot(grid[0, 0])
-    ax_height = fig.add_subplot(grid[1, 0], sharex=ax_speed)
-    ax_gait = fig.add_subplot(grid[2, 0], sharex=ax_speed)
+    ax_heading = fig.add_subplot(grid[1, 0], sharex=ax_speed)
+    ax_height = fig.add_subplot(grid[2, 0], sharex=ax_speed)
+    ax_gait = fig.add_subplot(grid[3, 0], sharex=ax_speed)
     ax_path = fig.add_subplot(grid[:, 1])
 
     ax_speed.set_title("Forward speed in the body frame (m/s)")
     ax_speed.plot(t, trace["forward_speed"], color=SERIES[0], label="measured")
-    ax_speed.step(t, trace["v_cmd"], color=INK_SOFT, linewidth=1.2, where="post", label="command")
+    ax_speed.step(t, trace["v_cmd"], color=INK_SOFT, linewidth=1.2, where="post", label="target")
+
+    ax_heading.set_title("Heading (degrees; 0 = the world x axis)")
+    ax_heading.plot(t, np.degrees(trace["yaw"]), color=SERIES[0], label="measured")
+    target = np.degrees(trace["heading_cmd"])
+    ax_heading.step(t, target, color=INK_SOFT, linewidth=1.2, where="post", label="target")
 
     ax_height.set_title("Base height (m)")
     ax_height.plot(t, trace["height"], color=SERIES[0])
@@ -219,11 +226,11 @@ def plot_rollout(trace: dict, out: Path, title: str = "") -> Path:
     ax_gait.invert_yaxis()
     ax_gait.grid(axis="y", visible=False)
     ax_gait.set_xlabel("time (s)")
-    for ax in (ax_speed, ax_height):
+    for ax in (ax_speed, ax_heading, ax_height):
         ax.tick_params(labelbottom=False)
 
     pushes = t[trace["pushed"]]
-    for ax in (ax_speed, ax_height, ax_gait):
+    for ax in (ax_speed, ax_heading, ax_height, ax_gait):
         for push_t in pushes:
             ax.axvline(push_t, color=SERIES[1], linewidth=1, alpha=0.7)
     if len(pushes):

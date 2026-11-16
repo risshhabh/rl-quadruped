@@ -33,6 +33,11 @@ def add_env_args(
         action=argparse.BooleanOptionalAction,
         help="re-draw friction, payload, and motor strength every episode",
     )
+    group.add_argument(
+        "--heading-hold",
+        action=argparse.BooleanOptionalAction,
+        help="observe and reward the heading error (47-D observation)",
+    )
 
 
 def env_kwargs_from_args(
@@ -57,13 +62,17 @@ def env_kwargs_from_args(
         kwargs["randomize_physics"] = True
     elif args.randomize_physics is False:
         kwargs.pop("randomize_physics", None)
+    if args.heading_hold:
+        kwargs["heading_hold"] = True
+    elif args.heading_hold is False:
+        kwargs.pop("heading_hold", None)
     if "cmd_interval_s" in kwargs and isinstance(kwargs.get("v_cmd", 0.0), int | float):
         parser.error("--cmd-interval needs a --v-cmd range (LOW HIGH)")
     return kwargs
 
 
 def parse_schedule(text: str) -> list[tuple[float, float]]:
-    """ "0:0,4:0.5,10:0.8" -> [(0.0, 0.0), (4.0, 0.5), (10.0, 0.8)] as (time_s, v_cmd)."""
+    """ "0:0,4:0.5,10:0.8" -> [(0.0, 0.0), (4.0, 0.5), (10.0, 0.8)] as (time_s, value)."""
     try:
         return [tuple(float(x) for x in item.split(":")) for item in text.split(",")]
     except ValueError:
