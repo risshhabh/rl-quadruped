@@ -41,6 +41,8 @@ th, td { padding:9px 12px; text-align:right; white-space:nowrap;
          border-bottom:1px solid var(--line); }
 th { color:var(--soft); font-weight:500; } th:first-child, td:first-child { text-align:left; }
 tr:last-child td { border-bottom:0; } td.num { font-variant-numeric:tabular-nums; }
+th:nth-child(4), td.text { text-align:left; }
+.media { align-items:start; }
 a { color:var(--blue); text-decoration:none; } a:hover { text-decoration:underline; }
 .card { padding:18px; margin:16px 0; } .card h3 { margin:0; font-size:16px; }
 .card p { margin:4px 0 14px; color:var(--soft); }
@@ -52,15 +54,19 @@ a { color:var(--blue); text-decoration:none; } a:hover { text-decoration:underli
 """
 
 
-def describe_env(env: dict) -> str:
+def describe_env(env: dict, short: bool = False) -> str:
     v_cmd = env.get("v_cmd", 0.0)
     speed = f"{v_cmd[0]:g} to {v_cmd[1]:g} m/s" if isinstance(v_cmd, list) else f"{v_cmd:g} m/s"
-    parts = [f"speed target {speed}", f"pushes {env.get('push_speed', 0.0):g} m/s"]
+    push = env.get("push_speed", 0.0)
+    if short:
+        parts = [speed, f"push {push:g}" if push else "no pushes"]
+    else:
+        parts = [f"speed target {speed}", f"pushes {push:g} m/s" if push else "no pushes"]
     if env.get("heading_hold"):
         parts.append("heading hold")
     if env.get("randomize_physics"):
-        parts.append("randomized physics")
-    return ", ".join(parts)
+        parts.append("physics rand." if short else "randomized physics")
+    return (" · " if short else ", ").join(parts)
 
 
 def number(value, fmt: str) -> str:
@@ -77,7 +83,7 @@ def table_row(row: dict) -> str:
         (link, ""),
         (row["algo"].upper(), ""),
         (number(row["steps"], ",d"), "num"),
-        (html.escape(describe_env(row["env"])), ""),
+        (html.escape(describe_env(row["env"], short=True)), "text"),
         (survived, "num"),
         (number(policy.get("mean_forward_speed", policy.get("mean_speed")), "+.2f"), "num"),
         (number(policy.get("speed_rmse"), ".2f"), "num"),
@@ -140,7 +146,8 @@ def card(row: dict, media: dict) -> str:
     return (
         f'<section class="card" id="{name}"><h3>{name}'
         f'<span class="pill">{row["algo"].upper()}</span></h3>'
-        f"<p>{html.escape(describe_env(row['env']))}. {html.escape('; '.join(facts))}.</p>"
+        f"<p>Trained on: {html.escape(describe_env(row['env']))}. "
+        f"Eval: {html.escape('; '.join(facts))}.</p>"
         f'<div class="media">{figures}</div></section>'
     )
 
