@@ -33,11 +33,20 @@ class A1:
             info = self.bc.getJointInfo(self.id, i)
             joints[info[1].decode()] = info
             links[info[12].decode()] = i
+        missing = [n for n in MOTOR_NAMES if n not in joints]
+        if missing:
+            raise RuntimeError(f"a1.urdf has no joints named {missing}")
         self.motor_ids = [joints[n][0] for n in MOTOR_NAMES]
         self.toe_ids = [links[n] for n in TOE_LINKS]
         self.q_low = np.array([joints[n][8] for n in MOTOR_NAMES])
         self.q_high = np.array([joints[n][9] for n in MOTOR_NAMES])
         self.torque_limit = np.array([joints[n][10] for n in MOTOR_NAMES])
+
+        # Nominal physics, kept so set_physics() can restore it exactly.
+        trunk = self.bc.getDynamicsInfo(self.id, -1)
+        self.trunk_mass, self.trunk_inertia = trunk[0], trunk[2]
+        self.ground_friction = self.bc.getDynamicsInfo(self.plane, -1)[1]
+        self.motor_strength = np.ones(12)
 
         self.standing_height = self._measure_standing_height()
         self.reset()
@@ -66,13 +75,32 @@ class A1:
             self.id, self.motor_ids, p.VELOCITY_CONTROL, forces=np.zeros(12)
         )
 
+    def set_physics(
+        self,
+        friction_scale: float = 1.0,
+        payload: float = 0.0,
+        motor_strength: float | np.ndarray = 1.0,
+    ) -> None:
+        """Change the physics the policy can't observe. Defaults restore the nominal robot.
+
+        friction_scale multiplies the ground's friction coefficient, payload (kg) is added to
+        the trunk, and motor_strength scales each motor's torque (one value or one per motor).
+        """
+        self.bc.changeDynamics(
+            self.plane, -1, lateralFriction=self.ground_friction * friction_scale
+        )
+        mass = self.trunk_mass + payload
+        inertia = np.array(self.trunk_inertia) * mass / self.trunk_mass
+        self.bc.changeDynamics(self.id, -1, mass=mass, localInertiaDiagonal=inertia)
+        self.motor_strength = np.broadcast_to(np.asarray(motor_strength, dtype=float), (12,))
+
     def step(self, action: np.ndarray) -> np.ndarray:
         """Hold action for SUBSTEPS physics steps of PD control. Returns mean torque^2 per joint."""
         target = STANDING_POSE + ACTION_SCALE * np.clip(action, -1.0, 1.0)
         torque_sq = np.zeros(12)
         for _ in range(SUBSTEPS):
             q, qd = self.joint_state()
-            torque = np.clip(
+            torque = self.motor_strength * np.clip(
                 self.kp * (target - q) - self.kd * qd, -self.torque_limit, self.torque_limit
             )
             self.bc.setJointMotorControlArray(
@@ -115,5 +143,36 @@ class A1:
         """Angle between body z-axis and world z-axis, in radians."""
         return float(np.arccos(np.clip(self._rotation()[2, 2], -1.0, 1.0)))
 
+    def yaw(self) -> float:
+        """Heading: rotation about world z, in radians (0 = facing world +x)."""
+        orn = self.bc.getBasePositionAndOrientation(self.id)[1]
+        return float(self.bc.getEulerFromQuaternion(orn)[2])
+
     def trunk_touches_ground(self) -> bool:
         return bool(self.bc.getContactPoints(self.id, self.plane, linkIndexA=-1))
+
+    def foot_contacts(self) -> np.ndarray:
+        """Which toes touch the ground, in LEGS order (FR, FL, RR, RL)."""
+        touching = {c[3] for c in self.bc.getContactPoints(self.id, self.plane)}
+        return np.array([toe in touching for toe in self.toe_ids])
+
+    # --- rendering ---
+    def camera_image(
+        self,
+        width: int = 480,
+        height: int = 320,
+        distance: float = 1.3,
+        yaw: float = 40.0,
+        pitch: float = -15.0,
+    ) -> np.ndarray:
+        """RGB frame (height, width, 3) uint8 from a camera that follows the base.
+
+        Works without a window: DIRECT mode uses PyBullet's software renderer (~30 ms/frame).
+        """
+        x, y, _ = self.base_position()
+        view = self.bc.computeViewMatrixFromYawPitchRoll([x, y, 0.2], distance, yaw, pitch, 0, 2)
+        proj = self.bc.computeProjectionMatrixFOV(50, width / height, 0.05, 30)
+        gui = self.bc.getConnectionInfo()["connectionMethod"] == p.GUI
+        renderer = p.ER_BULLET_HARDWARE_OPENGL if gui else p.ER_TINY_RENDERER
+        _, _, rgba, _, _ = self.bc.getCameraImage(width, height, view, proj, renderer=renderer)
+        return np.asarray(rgba, dtype=np.uint8).reshape(height, width, 4)[:, :, :3].copy()

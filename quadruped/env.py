@@ -1,5 +1,7 @@
 """Gymnasium env: A1 tracks a forward speed command v_cmd. Contract: docs/ENV_SPEC.md."""
 
+from collections.abc import Sequence
+
 import gymnasium as gym
 import numpy as np
 import pybullet as p
@@ -30,22 +32,51 @@ W_ACTION_RATE = 0.01  # 0.05 made random actions net negative at v_cmd=0.5
 MIN_HEIGHT = 0.15
 MAX_TILT = np.radians(60)
 
+# Physics randomization ranges, re-drawn every episode (see ENV_SPEC "Physics randomization").
+FRICTION_SCALE_RANGE = (0.6, 1.4)  # x nominal ground friction
+PAYLOAD_RANGE = (-0.5, 2.0)  # kg added to the 4.7 kg trunk
+MOTOR_STRENGTH_RANGE = (0.85, 1.15)  # x torque, drawn per motor
+
 
 class A1Env(gym.Env):
-    metadata = {"render_modes": ["human"], "render_fps": int(1 / POLICY_DT)}
+    """v_cmd is one speed, or a (low, high) range to draw a new command from every episode.
+
+    With a range, cmd_interval_s=(low, high) also re-draws the command every few seconds
+    inside an episode, so the policy sees speed changes. For a scripted episode pass
+    reset(options={"v_cmd_schedule": [(time_s, v_cmd), ...]}).
+    """
+
+    metadata = {"render_modes": ["human", "rgb_array"], "render_fps": int(1 / POLICY_DT)}
 
     def __init__(
         self,
-        v_cmd: float = 0.0,
+        v_cmd: float | Sequence[float] = 0.0,
         reset_noise: float = 0.0,
         push_speed: float = 0.0,
         push_interval_s: tuple[float, float] = (1.0, 3.0),
+        cmd_interval_s: Sequence[float] | None = None,
+        randomize_physics: bool = False,
         render_mode: str | None = None,
     ):
-        self.v_cmd = v_cmd
+        if render_mode not in (None, *self.metadata["render_modes"]):
+            raise ValueError(f"render_mode must be one of {self.metadata['render_modes']}")
+        if np.ndim(v_cmd) == 0:
+            self.v_cmd_range = None
+            self.default_v_cmd = float(v_cmd)
+        else:
+            low, high = (float(v) for v in v_cmd)
+            if low > high:
+                raise ValueError(f"v_cmd range must be (low, high), got {v_cmd}")
+            self.v_cmd_range = (low, high)
+            self.default_v_cmd = low
+        self.v_cmd = self.default_v_cmd
+        if cmd_interval_s is not None and self.v_cmd_range is None:
+            raise ValueError("cmd_interval_s needs a v_cmd range to draw from")
+        self.cmd_interval_s = None if cmd_interval_s is None else tuple(cmd_interval_s)
         self.reset_noise = reset_noise
         self.push_speed = push_speed
         self.push_interval_s = push_interval_s
+        self.randomize_physics = randomize_physics
         self.render_mode = render_mode
         mode = p.GUI if render_mode == "human" else p.DIRECT
         self.bc = BulletClient(connection_mode=mode)
@@ -54,7 +85,10 @@ class A1Env(gym.Env):
         self.observation_space = spaces.Box(-OBS_CLIP, OBS_CLIP, (46,), np.float32)
         self.prev_action = np.zeros(12)
         self.steps = 0
-        self.next_push = 0
+        self.next_push = -1  # set by reset()
+        self.next_cmd = -1
+        self.cmd_schedule: list[tuple[int, float]] | None = None
+        self.physics: dict = {}
 
     def _schedule_push(self) -> None:
         lo, hi = self.push_interval_s
@@ -66,6 +100,26 @@ class A1Env(gym.Env):
         lin, ang = self.bc.getBaseVelocity(self.robot.id)
         kick = self.push_speed * np.array([np.cos(angle), np.sin(angle), 0.0])
         self.bc.resetBaseVelocity(self.robot.id, np.array(lin) + kick, ang)
+
+    def _update_command(self) -> None:
+        """Change v_cmd if it's time. Runs before the observation is built, so the policy
+        always sees the command its next step is rewarded against."""
+        if self.cmd_schedule is not None:
+            while self.cmd_schedule and self.cmd_schedule[0][0] <= self.steps:
+                self.v_cmd = self.cmd_schedule.pop(0)[1]
+        elif self.v_cmd_range is not None and self.steps == self.next_cmd:
+            self.v_cmd = float(self.np_random.uniform(*self.v_cmd_range))
+            if self.cmd_interval_s is not None:
+                lo, hi = self.cmd_interval_s
+                self.next_cmd = self.steps + round(self.np_random.uniform(lo, hi) / POLICY_DT)
+
+    def _draw_physics(self) -> None:
+        self.physics = {
+            "friction_scale": float(self.np_random.uniform(*FRICTION_SCALE_RANGE)),
+            "payload": float(self.np_random.uniform(*PAYLOAD_RANGE)),
+            "motor_strength": self.np_random.uniform(*MOTOR_STRENGTH_RANGE, 12),
+        }
+        self.robot.set_physics(**self.physics)
 
     def _obs(self) -> np.ndarray:
         lin_vel, ang_vel = self.robot.base_velocity_body()
@@ -88,11 +142,24 @@ class A1Env(gym.Env):
         self.prev_action = np.zeros(12)
         self.steps = 0
         self._schedule_push()
-        return self._obs(), {}
+        # New random draws go after the ones above, so fixed-command runs keep their seeds.
+        schedule = (options or {}).get("v_cmd_schedule")
+        self.cmd_schedule = (
+            None
+            if schedule is None
+            else sorted((round(t / POLICY_DT), float(v)) for t, v in schedule)
+        )
+        self.v_cmd = self.default_v_cmd
+        self.next_cmd = 0
+        self._update_command()
+        if self.randomize_physics:
+            self._draw_physics()
+        return self._obs(), {"v_cmd": self.v_cmd, "physics": self.physics}
 
     def step(self, action):
         action = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
-        if self.push_speed > 0 and self.steps == self.next_push:
+        pushed = self.push_speed > 0 and self.steps == self.next_push
+        if pushed:
             self._push()
             self._schedule_push()
         torque_sq = self.robot.step(action)
@@ -119,8 +186,29 @@ class A1Env(gym.Env):
             height < MIN_HEIGHT or self.robot.tilt() > MAX_TILT or self.robot.trunk_touches_ground()
         )
         truncated = bool(self.steps >= EPISODE_STEPS and not terminated)
-        info = {"reward_terms": terms, "base_pos": self.robot.base_position().copy()}
+        info = {
+            "reward_terms": terms,
+            "base_pos": self.robot.base_position().copy(),
+            "yaw": self.robot.yaw(),
+            "v_cmd": self.v_cmd,  # the command this step was rewarded against
+            "forward_speed": float(lin_vel[0]),  # body frame, what v_cmd asks for
+            "foot_contacts": self.robot.foot_contacts(),
+            "pushed": bool(pushed),
+        }
+        if self.render_mode == "human":
+            self._follow_camera()
+        self._update_command()
         return self._obs(), float(reward), terminated, truncated, info
+
+    def _follow_camera(self) -> None:
+        """Keep the GUI camera on the robot; it walks 10 m in an episode."""
+        x, y, _ = self.robot.base_position()
+        self.bc.resetDebugVisualizerCamera(1.5, 40, -20, [x, y, 0.2])
+
+    def render(self):
+        if self.render_mode == "rgb_array":
+            return self.robot.camera_image()
+        return None  # "human" renders in the PyBullet window as the sim steps
 
     def close(self) -> None:
         if self.bc is not None:
