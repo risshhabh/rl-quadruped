@@ -161,3 +161,97 @@ Zero action 614 at 0 m/s; random 31, falls 9/10. Held-out 20 episodes: 0.493 m/s
 3. *Training stopped at the right time here. What would you watch to stop a run early?*
    reward_terms/velocity stuck near 0.37 (standing), ep_len_mean falling (lunging and falling),
    ent_coef collapsing while velocity is flat (exploration died).
+
+## Stage 5 — Robust, speed-conditioned, heading-holding walker + tooling (2026-11-15)
+
+**Built**
+- Env options, all off by default (`quadruped/env.py`): speed-command ranges with mid-episode
+  re-draws and scripted schedules, heading hold (47th observation + reward term), physics
+  randomization, and rendering. A recorded rollout (`tests/data/golden_rollout.npz`) proves the
+  default env is still bit-for-bit the one Stages 3-4 trained in.
+- Training (`quadruped/training.py`): periodic deterministic eval with `best_model.zip`,
+  `--resume`, `--init-from` (fine-tune, even into a wider observation), `--hp`, held-out seeds
+  in the final eval, model saved on Ctrl-C or `kill`.
+- Eval and analysis: body-frame speed, tracking error, heading error, and gait stats; rollout
+  plots, GIFs without a window, sweeps (`scripts/sweep.py`), training plots
+  (`scripts/plot_run.py`), a runs table (`scripts/list_runs.py`), an HTML report
+  (`scripts/report.py`).
+- Simulator: styled scene and HUD (`quadruped/viewer.py`), `scripts/play.py` to drive a policy
+  with the arrow keys and shove it with the space bar.
+
+**Results (each run = one change, fine-tuned from the run before it)**
+
+| Stage | Change | Result |
+|-------|--------|--------|
+| 5a | pushes on in training (from scratch, 300k) | 10/10 under 1.1 m/s pushes at 0.48 m/s (Stage 4 walker: 1/10) |
+| 5b | speed command 0-0.8 m/s, re-drawn every 3-8 s (200k) | worst speed error 0.07 m/s, 10/10 at every speed |
+| 5d | heading hold (200k) | 8 deg mean heading error under pushes, world-x speed = forward speed |
+| 5p | PPO instead of SAC on the Stage 4 task (3M) | same result as SAC with 10x the steps |
+
+**Concepts**
+- *Measure the gait, not just the reward.* The Stage 4 walker scored 0.998 on the velocity term
+  while never putting its rear-left foot down: it walked on three legs. Nothing in the reward
+  asks for four. Per-foot ground time (`leg_duty`) and the gait diagram exposed it in one plot.
+  It also explained the drift (an asymmetric gait turns) and the fragility (2/10 falls at
+  0.4 m/s pushes).
+- *Robustness is trained, and it reshapes the behavior.* With pushes on from the start (5a), the
+  policy uses all four legs: three legs can't absorb a shove. Survival under 1.1 m/s pushes went
+  from 1/10 to 10/10 at almost no cost in speed (0.50 -> 0.48 m/s).
+- *Conditioning: one input turns one skill into a family.* `v_cmd` was always in the observation,
+  but it never changed, so the network learned to ignore it. Drawing a new command per episode
+  (and mid-episode) forces the policy to read it. The reward compares speed to the command, so
+  no reward change was needed.
+- *When a command changes matters.* The command switches after a step's reward and before the
+  next observation. Otherwise the policy would be scored against a target it hadn't seen yet.
+- *Unobservable = uncontrollable.* Until 5d the policy had no way to know which way it faced, so
+  a push turned it for good (up to 100 deg off course mid-training). No reward on heading can fix
+  that without an observation of it. One number (heading error) plus a reward on it was enough.
+- *Curriculum / fine-tuning.* 5b, 5d and 5c each start from the previous model
+  (`--init-from`) and train 150-200k steps instead of 300k+ from scratch. SAC's replay buffer
+  starts empty, so the first 10k steps only collect data; updating from a handful of
+  transitions would wreck the critic.
+- *Growing the observation without forgetting.* A 46-input network can't load into a 47-input
+  env. `grow_observation` copies the weights and gives the new input a column of zeros, so the
+  policy starts out acting exactly as before and learns to use the new input from there. The
+  eval still dipped (3/5 at 100k) while the critics caught up with the new reward term.
+- *Sample efficiency vs wall-clock.* PPO needed 10x the env steps of SAC for the same walker,
+  but each PPO step is ~10x cheaper (no gradient update per step), so both took about 40 minutes.
+  SAC wins when simulation is the expensive part; here the simulator runs at 3,300 steps/s and
+  SAC spends 95% of its time in gradient updates.
+- *Eval noise.* 5-episode periodic evals of the same run swung between 2/5 and 5/5. Stage
+  decisions use the final 10 episodes plus 20 held-out ones, and `best_model.zip` is picked on
+  those noisy evals, so re-evaluate it before quoting it.
+
+**What broke**
+- Two runs launched together crawled at 45 steps/s instead of 140: the laptop was on battery in
+  low power mode and three jobs shared four fast cores. Aborted and relaunched with
+  `--torch-threads`; logged as ABORTED rows. Plugging in doubled the speed.
+- PyBullet's software-renderer shadows are anchored at the world origin and smear into streaks
+  once the robot walks away. Replaced by a soft shadow projected under the trunk and feet.
+- GIFs lost the HUD's colors (orange dots turned brown): a 64-color palette taken from one
+  frame. Now the palette comes from frames across the clip.
+- Changing the trunk mass with `changeDynamics` silently recomputes its inertia from the
+  collision box. Physics randomization passes the inertia explicitly so nominal values restore
+  exactly.
+- The review caught that motor-strength randomization multiplied torque after the effort clip,
+  letting a "strong" motor exceed the URDF limit. Moved inside the clip.
+- `SubprocVecEnv` can't start from a script piped on stdin (macOS spawns workers by re-importing
+  the main file). Only affects ad-hoc tests; `train.py` has the `__main__` guard.
+
+**Check questions**
+1. *The Stage 4 walker's velocity reward was 0.998. Why wasn't that enough to call it a good
+   walker?* The reward only measures body-frame speed. It says nothing about which legs are
+   used, where the robot ends up, or whether it survives a push. Each of those needed its own
+   measurement (leg duty, world-x speed, a push sweep).
+2. *Why does `v_cmd` being in the observation not make a policy speed-conditioned?* If the input
+   never varies in training, any weight on it works equally well, so the network learns nothing
+   about it. At a new value its behavior is whatever those arbitrary weights produce.
+3. *Why zero weights for the new observation input instead of small random ones?* Zeros make the
+   grown network compute exactly the old function, so walking isn't disturbed on step one.
+   Random weights would inject noise proportional to the heading error into every action.
+4. *The heading reward is linear in the error, not a Gaussian like the velocity term. Why?* A
+   narrow Gaussian is flat far from the target: at 90 deg off, exp(-(1.57^2)/0.25) is 0.00005,
+   so there is no slope to follow. A linear term has the same slope from any heading.
+5. *PPO and SAC took the same wall-clock time. When would you still prefer SAC?* When each env
+   step is expensive (a slow simulator, or a real robot): SAC reached 0.45 m/s in 50k steps,
+   PPO needed about 1M.
