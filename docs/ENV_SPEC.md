@@ -1,6 +1,9 @@
 # Env spec
 
-Status: design target. Values marked (verify) get confirmed in Stage 2.
+Status: implemented in `quadruped/env.py` and `quadruped/robot.py`. Everything from "Commands"
+down to "Rendering" was added in Stage 5 and is off by default: with a fixed `v_cmd` and no
+physics randomization the env is bit-for-bit the one the Stage 3-4 models were trained in
+(`tests/test_env.py::test_golden_rollout_unchanged`).
 
 ## Robot
 - URDF `a1/a1.urdf` (pybullet_data). 12 revolute motors, named `{FR,FL,RR,RL}_{hip,upper,lower}_joint`.
@@ -52,3 +55,55 @@ at v_cmd=0.5 standing earns 0.62/step and walking up to ~1.2.
 ## Episode end
 - terminated: base height < 0.15 m, OR tilt > 60 deg, OR trunk touches ground
 - truncated: 1000 steps reached (and not terminated)
+
+## Commands (Stage 5b)
+- `v_cmd=0.5`: one fixed speed command (Stages 3-4).
+- `v_cmd=(low, high)`: a new command is drawn uniformly at every reset.
+- `cmd_interval_s=(low, high)`: with a range, the command is also re-drawn every few seconds
+  inside the episode, so the policy practices speeding up and slowing down.
+- `reset(options={"v_cmd_schedule": [(time_s, v_cmd), ...]})`: scripted command for one episode
+  (eval and demos).
+- The command changes after a step's reward is computed and before the next observation is
+  built. So the command in the observation is always the one the next reward is measured
+  against, and `info["v_cmd"]` is the one the current reward used.
+
+## Physics randomization (Stage 5c)
+`randomize_physics=True` re-draws three things the policy cannot observe at every reset:
+
+| What | Range | Nominal |
+|------|-------|---------|
+| ground friction, as a multiple of nominal | 0.6 to 1.4 | plane 1.0 x toe 0.5 |
+| payload added to the trunk | -0.5 to +2.0 kg | trunk 4.7 kg, robot 12.5 kg |
+| motor strength, drawn per motor | 0.85 to 1.15 | 1.0 |
+
+- Trunk inertia is scaled with its mass. Motor strength multiplies the PD torque before the
+  effort-limit clip, so a strong motor still never exceeds the URDF limit.
+- The draw is returned in `reset()`'s info as `info["physics"]`.
+- Random draws at reset happen in a fixed order (joint noise, first push time, command,
+  physics), so turning a feature on never changes the seeds of the ones before it.
+
+## Info (every step)
+| Key | Meaning |
+|-----|---------|
+| `reward_terms` | every reward term, signed |
+| `base_pos` | base position in the world frame (m) |
+| `yaw` | heading in rad, 0 = the direction it faced at reset |
+| `v_cmd` | the command this step's reward used |
+| `forward_speed` | body-frame vx (m/s): the quantity `v_cmd` asks for |
+| `foot_contacts` | 4 bools, FR FL RR RL: toe on the ground |
+| `pushed` | whether a push was applied at the start of this step |
+
+## Eval metrics (`quadruped/evaluation.py`)
+- `mean_forward_speed`: body-frame vx averaged over the episode. This is what the speed command
+  controls, and what the Stage 5 exit checks use.
+- `mean_speed`: progress along world x divided by time (the Stage 4 metric). It drops when the
+  robot turns, which the policy can neither see nor correct (heading is not observed).
+- `speed_rmse`: RMS of `forward_speed - v_cmd` over the steps.
+- `mean_abs_y_drift`, `mean_abs_yaw_deg`: sideways distance and heading at episode end.
+- `leg_duty`: fraction of the time each foot is on the ground. `stride_hz`: touchdowns per foot
+  per second. A leg near 0 is being carried, not used.
+
+## Rendering
+- `render_mode="human"`: PyBullet window; the camera follows the robot.
+- `render_mode="rgb_array"`: `render()` returns a 480x320 RGB frame from a follow camera, using
+  PyBullet's software renderer (no window; ~30 ms per frame). Used for GIFs.

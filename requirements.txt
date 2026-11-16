@@ -6,3 +6,5 @@ stable-baselines3==2.9.2
 tensorboard==2.21.0
 pytest==9.2.0
 ruff==0.17.5
+# Used for plots and GIFs (quadruped/plotting.py, evaluate.py --record). Already installed as
+# dependencies of stable-baselines3 (matplotlib) and tensorboard (pillow); nothing to install.

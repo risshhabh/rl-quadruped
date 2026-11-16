@@ -24,15 +24,23 @@ def main() -> None:
         fail("not running in the 'quadruped' conda env (run: conda activate quadruped)")
 
     import gymnasium
+    import matplotlib
     import numpy as np
+    import PIL
     import pybullet as p
     import pybullet_data
     import stable_baselines3
     import tensorboard
     import torch
 
-    for mod in (gymnasium, stable_baselines3, torch, tensorboard, np):
+    for mod in (gymnasium, stable_baselines3, torch, tensorboard, np, matplotlib, PIL):
         print(f"{mod.__name__:18s} {mod.__version__}")
+    try:
+        import quadruped.robot
+    except ImportError:
+        fail("package 'quadruped' is not installed (run: pip3 install -e . --no-deps)")
+    if tuple(MOTOR_NAMES) != quadruped.robot.MOTOR_NAMES:
+        fail("motor names in quadruped/robot.py differ from this script's")
     print(f"{'torch device':18s} cpu (threads={torch.get_num_threads()})")
 
     random.seed(args.seed)
