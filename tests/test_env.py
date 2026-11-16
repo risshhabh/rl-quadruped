@@ -197,7 +197,7 @@ def test_rgb_array_render_follows_the_robot():
     env = A1Env(render_mode="rgb_array")
     env.reset(seed=0)
     frame = env.render()
-    assert frame.shape == (320, 480, 3) and frame.dtype == np.uint8
+    assert frame.shape == (400, 640, 3) and frame.dtype == np.uint8
     assert frame.std() > 10  # an actual picture, not a blank frame
     env.close()
 

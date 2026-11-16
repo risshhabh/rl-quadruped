@@ -8,6 +8,7 @@ import pybullet as p
 from gymnasium import spaces
 from pybullet_utils.bullet_client import BulletClient
 
+from quadruped import viewer
 from quadruped.robot import A1, PHYSICS_HZ, STANDING_POSE, SUBSTEPS
 
 EPISODE_STEPS = 1000
@@ -89,9 +90,22 @@ class A1Env(gym.Env):
         self.heading_hold = heading_hold
         self.heading_cmd = 0.0  # target heading, rad about world z
         self.render_mode = render_mode
-        mode = p.GUI if render_mode == "human" else p.DIRECT
-        self.bc = BulletClient(connection_mode=mode)
+        if render_mode == "human":
+            self.bc = BulletClient(connection_mode=p.GUI, options=viewer.WINDOW_OPTIONS)
+        else:
+            self.bc = BulletClient(connection_mode=p.DIRECT)
         self.robot = A1(self.bc)
+        # Rendering is visual only: the styled scene steps exactly like the plain one.
+        self.renderer = self.live_hud = None
+        self.hud = viewer.HudState()
+        self.last_push_step = -1000
+        if render_mode is not None:
+            viewer.style_scene(self.robot)
+        if render_mode == "rgb_array":
+            self.renderer = viewer.Renderer(self.robot)
+        elif render_mode == "human":
+            viewer.setup_window(self.bc)
+            self.live_hud = viewer.LiveHud(self.robot)
         self.action_space = spaces.Box(-1.0, 1.0, (12,), np.float32)
         obs_size = 47 if heading_hold else 46
         self.observation_space = spaces.Box(-OBS_CLIP, OBS_CLIP, (obs_size,), np.float32)
@@ -109,10 +123,28 @@ class A1Env(gym.Env):
 
     def _push(self) -> None:
         """Kick the base: add a random horizontal velocity of magnitude push_speed."""
-        angle = self.np_random.uniform(0, 2 * np.pi)
+        self.push(self.push_speed, self.np_random.uniform(0, 2 * np.pi))
+
+    def push(self, speed: float, angle: float) -> None:
+        """Add `speed` m/s to the base velocity, along world direction `angle` (rad)."""
         lin, ang = self.bc.getBaseVelocity(self.robot.id)
-        kick = self.push_speed * np.array([np.cos(angle), np.sin(angle), 0.0])
+        kick = speed * np.array([np.cos(angle), np.sin(angle), 0.0])
         self.bc.resetBaseVelocity(self.robot.id, np.array(lin) + kick, ang)
+        self.last_push_step = self.steps
+
+    def set_command(self, v_cmd: float | None = None, heading: float | None = None) -> None:
+        """Change the speed and/or heading target from outside (the interactive viewer).
+
+        Call observe() afterwards so the policy sees the new target before it acts.
+        """
+        if v_cmd is not None:
+            self.v_cmd = self.default_v_cmd = float(v_cmd)
+        if heading is not None:
+            self.heading_cmd = float(heading)
+
+    def observe(self) -> np.ndarray:
+        """The current observation, e.g. after set_command()."""
+        return self._obs()
 
     def _update_command(self) -> None:
         """Change v_cmd if it's time. Runs before the observation is built, so the policy
@@ -166,6 +198,7 @@ class A1Env(gym.Env):
         self.robot.reset(joint_noise=self.reset_noise, rng=self.np_random)
         self.prev_action = np.zeros(12)
         self.steps = 0
+        self.last_push_step = -1000
         self._schedule_push()
         # New random draws go after the ones above, so fixed-command runs keep their seeds.
         schedule = (options or {}).get("v_cmd_schedule")
@@ -187,6 +220,8 @@ class A1Env(gym.Env):
                 self.np_random.uniform(-HEADING_RESET_RANGE, HEADING_RESET_RANGE)
             )
             self._update_heading()
+        if self.render_mode is not None:
+            self._update_view(0.0, self.robot.foot_contacts())
         return self._obs(), {"v_cmd": self.v_cmd, "physics": self.physics}
 
     def step(self, action):
@@ -195,6 +230,7 @@ class A1Env(gym.Env):
         if pushed:
             self._push()
             self._schedule_push()
+        pushed = pushed or self.last_push_step == self.steps  # a push() call from outside
         torque_sq = self.robot.step(action)
         self.steps += 1
 
@@ -232,20 +268,28 @@ class A1Env(gym.Env):
             "pushed": bool(pushed),
             "heading_cmd": self.heading_cmd,
         }
-        if self.render_mode == "human":
-            self._follow_camera()
+        if self.render_mode is not None:
+            self._update_view(info["forward_speed"], info["foot_contacts"])
         self._update_command()
         self._update_heading()
         return self._obs(), float(reward), terminated, truncated, info
 
-    def _follow_camera(self) -> None:
-        """Keep the GUI camera on the robot; it walks 10 m in an episode."""
-        x, y, _ = self.robot.base_position()
-        self.bc.resetDebugVisualizerCamera(1.5, 40, -20, [x, y, 0.2])
+    def _update_view(self, forward_speed: float, foot_contacts) -> None:
+        """Refresh what the HUD shows; in the window, also move the camera and the overlays."""
+        self.hud.time_s = self.steps * POLICY_DT
+        self.hud.speed = forward_speed
+        self.hud.v_cmd = self.v_cmd
+        self.hud.yaw = self.robot.yaw()
+        self.hud.heading_cmd = self.heading_cmd if self.heading_hold else None
+        self.hud.foot_contacts = tuple(bool(c) for c in foot_contacts)
+        self.hud.pushed_ago_s = (self.steps - self.last_push_step) * POLICY_DT
+        viewer.show_foot_contacts(self.robot, foot_contacts)
+        if self.live_hud is not None:
+            self.live_hud.update(self.hud, self.steps)
 
     def render(self):
         if self.render_mode == "rgb_array":
-            return self.robot.camera_image()
+            return self.renderer.frame(self.hud)
         return None  # "human" renders in the PyBullet window as the sim steps
 
     def close(self) -> None:

@@ -166,24 +166,3 @@ class A1:
         """Which toes touch the ground, in LEGS order (FR, FL, RR, RL)."""
         touching = {c[3] for c in self.bc.getContactPoints(self.id, self.plane)}
         return np.array([toe in touching for toe in self.toe_ids])
-
-    # --- rendering ---
-    def camera_image(
-        self,
-        width: int = 480,
-        height: int = 320,
-        distance: float = 1.1,
-        yaw: float = 40.0,
-        pitch: float = -15.0,
-    ) -> np.ndarray:
-        """RGB frame (height, width, 3) uint8 from a camera that follows the base.
-
-        Works without a window: DIRECT mode uses PyBullet's software renderer (~30 ms/frame).
-        """
-        x, y, _ = self.base_position()
-        view = self.bc.computeViewMatrixFromYawPitchRoll([x, y, 0.2], distance, yaw, pitch, 0, 2)
-        proj = self.bc.computeProjectionMatrixFOV(50, width / height, 0.05, 30)
-        gui = self.bc.getConnectionInfo()["connectionMethod"] == p.GUI
-        renderer = p.ER_BULLET_HARDWARE_OPENGL if gui else p.ER_TINY_RENDERER
-        _, _, rgba, _, _ = self.bc.getCameraImage(width, height, view, proj, renderer=renderer)
-        return np.asarray(rgba, dtype=np.uint8).reshape(height, width, 4)[:, :, :3].copy()

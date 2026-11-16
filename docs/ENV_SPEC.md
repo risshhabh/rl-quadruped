@@ -119,6 +119,9 @@ at v_cmd=0.5 standing earns 0.62/step and walking up to ~1.2.
   per second. A leg near 0 is being carried, not used.
 
 ## Rendering
-- `render_mode="human"`: PyBullet window; the camera follows the robot.
-- `render_mode="rgb_array"`: `render()` returns a 480x320 RGB frame from a follow camera, using
-  PyBullet's software renderer (no window; ~30 ms per frame). Used for GIFs.
+- `render_mode="human"`: PyBullet window with a styled scene, a smooth follow camera, and a live
+  overlay (speed and target, command arrow, path trail, feet that light up on contact).
+- `render_mode="rgb_array"`: `render()` returns a 640x400 RGB frame with the same scene and a
+  drawn HUD, using PyBullet's software renderer (no window; ~130 ms per frame). Used for GIFs.
+- Styling lives in `quadruped/viewer.py` and is visual only: it never touches the physics, and
+  training (`render_mode=None`) doesn't load it.

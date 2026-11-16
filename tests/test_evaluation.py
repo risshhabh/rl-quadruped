@@ -91,7 +91,7 @@ def test_trace_gif_and_plots(tmp_path):
     episode = trace_episode("zero", 0, {**STILL, "push_speed": 1.1}, gif=gif, seconds=3.0)
     assert episode["length"] == 150 and episode["trace"]["pushed"].sum() >= 1
     with Image.open(gif) as clip:
-        assert clip.n_frames == 75 and clip.size == (480, 320)  # every 2nd step = 25 fps
+        assert clip.n_frames == 75 and clip.size == (640, 400)  # every 2nd step = 25 fps
 
     assert plotting.plot_rollout(episode["trace"], tmp_path / "rollout.png", "test").stat().st_size
     results = {"zero action": sweep("zero", "v_cmd", [0.0, 0.5], 1, 0, STILL)}
@@ -107,3 +107,65 @@ def test_contact_spans():
 
 def test_smooth_is_a_trailing_mean():
     assert plotting._smooth(np.array([2.0, 4.0, 6.0, 8.0]), 2).tolist() == [2.0, 3.0, 5.0, 7.0]
+
+
+def test_play_session_keys_change_targets_and_push():
+    import pybullet as p
+
+    from quadruped.play import SPEED_STEP, TURN_STEP, Session
+
+    down = p.KEY_WAS_TRIGGERED
+    session = Session("zero", {"v_cmd": [0.0, 0.8], "heading_hold": True}, 0, 1.1, headless=True)
+    assert session.env.v_cmd == 0.5 and session.can_steer
+    session.handle_keys({p.B3G_UP_ARROW: down, p.B3G_LEFT_ARROW: down})
+    assert session.env.v_cmd == pytest.approx(0.5 + SPEED_STEP)
+    assert session.env.heading_cmd == pytest.approx(TURN_STEP)
+    assert session.obs[-2] == pytest.approx(0.6)  # the policy sees the new target at once
+    for _ in range(5):
+        session.handle_keys({p.B3G_UP_ARROW: down})
+    assert session.env.v_cmd == 0.8  # clamped to the range the model was trained on
+
+    session.handle_keys({ord(" "): down})
+    session.step()
+    sideways = session.env.robot.base_velocity_body()[0][1]
+    assert abs(sideways) > 0.3  # the shove comes from the side
+
+    session.handle_keys({ord("p"): down})
+    steps = session.env.steps
+    session.step()
+    assert session.paused and session.env.steps == steps
+    session.handle_keys({ord("p"): down, ord("r"): down})
+    assert session.env.steps == 0 and session.env.v_cmd == 0.8  # reset keeps the speed target
+    session.env.close()
+
+
+def test_play_session_without_heading_hold_cannot_steer():
+    import pybullet as p
+
+    from quadruped.play import Session
+
+    session = Session("zero", {"v_cmd": 0.5}, 0, 1.1, headless=True)
+    session.handle_keys({p.B3G_LEFT_ARROW: p.KEY_WAS_TRIGGERED})
+    assert not session.can_steer and session.env.heading_cmd == 0.0
+    assert session.obs.shape == (46,)
+    session.run(duration=0.2, headless=True)
+    assert session.env.steps == 10
+    session.env.close()
+
+
+def test_hud_drawing_and_camera_modes():
+    from quadruped.viewer import CAMERAS, HudState, Renderer, draw_hud, style_scene
+
+    env = A1Env(**STILL)
+    env.reset(seed=0)
+    style_scene(env.robot)
+    renderer = Renderer(env.robot, width=320, height=200)
+    plain = renderer.frame()
+    assert plain.shape == (200, 320, 3)
+    hud = HudState(speed=0.4, v_cmd=0.5, heading_cmd=0.3, pushed_ago_s=0.1, notes=["a note"])
+    drawn = draw_hud(plain, hud)
+    assert drawn.shape == plain.shape and (drawn != plain).any()
+    assert (drawn[100:, 160:] == plain[100:, 160:]).all()  # the HUD stays in the top corners
+    seen = {renderer.camera.cycle() for _ in CAMERAS}
+    assert seen == set(CAMERAS)
+    env.close()
