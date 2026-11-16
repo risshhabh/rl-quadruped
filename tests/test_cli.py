@@ -107,3 +107,13 @@ def test_sweep_and_list_runs_scripts(tmp_path):
     (tmp_path / "runs" / "a" / "config.json").write_text(json.dumps({"algo": "sac", "v_cmd": 0.5}))
     listed = run_script("list_runs.py", cwd=tmp_path)
     assert listed.returncode == 0 and "v_cmd 0.5" in listed.stdout
+
+
+def test_report_script_builds_a_page(tmp_path):
+    run_dir = tmp_path / "runs" / "a"
+    run_dir.mkdir(parents=True)
+    (run_dir / "config.json").write_text(json.dumps({"algo": "sac", "v_cmd": 0.5, "steps": 10}))
+    done = run_script("report.py", cwd=tmp_path)
+    assert done.returncode == 0, done.stderr
+    page = (tmp_path / "runs" / "report.html").read_text()
+    assert "0.5 m/s · no pushes" in page and "No finished runs yet" in page
