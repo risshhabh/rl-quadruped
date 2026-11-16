@@ -157,6 +157,10 @@ def plot_training(
                     )
         if eval_key == "survival_rate":
             ax.set_ylim(-0.05, 1.05)
+        elif eval_key:
+            ax.set_ylim(bottom=min(0.0, ax.get_ylim()[0]))  # speed reads against zero
+        if eval_key:
+            ax.set_xlim(left=0)
         if len(ax.get_legend_handles_labels()[0]) > 1:
             ax.legend(loc="best")
         ax.set_xlabel("environment steps" if x == "steps" else "wall-clock minutes")
@@ -274,8 +278,8 @@ def plot_sweep(param: str, values: list[float], results: dict[str, list[dict]], 
     for ax in (ax_speed, ax_survive):
         ax.set_xlabel(names.get(param, param))
         ax.set_xticks(values)
-    ax_speed.legend(loc="best")
-    if len(results) > 1:
-        ax_survive.legend(loc="best")
+    # One legend for both panels, below them.
+    handles, labels = ax_speed.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.02), ncols=len(labels))
     fig.tight_layout()
     return _save(fig, out)

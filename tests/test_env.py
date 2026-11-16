@@ -185,7 +185,11 @@ def test_weak_motors_produce_less_torque():
     env.reset(seed=0)
     env.robot.set_physics(motor_strength=0.5)
     half = env.robot.step(np.ones(12))
-    assert np.all(half < full)
+    assert np.all(half <= full) and np.any(half < full)
+    assert np.all(np.sqrt(full) <= env.robot.torque_limit + 1e-6)
+    env.reset(seed=0)
+    env.robot.set_physics(motor_strength=1.5)  # a strong motor still respects the URDF limit
+    assert np.all(np.sqrt(env.robot.step(np.ones(12))) <= env.robot.torque_limit + 1e-6)
     env.close()
 
 

@@ -7,6 +7,7 @@ checkpoints, a periodic deterministic eval (eval_history.json, best_model.zip, T
 
 import json
 import random
+import signal
 import subprocess
 import sys
 import time
@@ -23,7 +24,13 @@ from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
 from quadruped.env import A1Env
 from quadruped.evaluation import BASELINES, evaluate, format_result
-from quadruped.runs import RUNS_DIR, env_kwargs_from_config, load_config, resolve_model
+from quadruped.runs import (
+    RUNS_DIR,
+    checkpoints,
+    env_kwargs_from_config,
+    load_config,
+    resolve_model,
+)
 
 ALGOS = {"sac": SAC, "ppo": PPO}
 CHECKPOINT_EVERY = 50_000
@@ -90,6 +97,7 @@ class PeriodicEvalCallback(BaseCallback):
         self.best = max((h["mean_return"] for h in self.history), default=-np.inf)
         self.next_eval = 0
         self.start_time = time.time()
+        self.eval_seconds = 0.0  # not training time: left out of "minutes"
         self.minutes_before = self.history[-1]["minutes"] if self.history else 0.0
 
     def _on_training_start(self) -> None:
@@ -102,15 +110,18 @@ class PeriodicEvalCallback(BaseCallback):
         return True
 
     def run_eval(self) -> None:
+        eval_start = time.time()
         res = evaluate(
             lambda obs: self.model.predict(obs, deterministic=True)[0],
             self.episodes,
             PERIODIC_EVAL_SEED,
             self.env_kwargs,
         )
+        self.eval_seconds += time.time() - eval_start
+        training_seconds = time.time() - self.start_time - self.eval_seconds
         entry = {
             "steps": int(self.num_timesteps),
-            "minutes": self.minutes_before + (time.time() - self.start_time) / 60,
+            "minutes": self.minutes_before + training_seconds / 60,
             "mean_return": res["mean_return"],
             "survival_rate": res["survived"] / res["episodes"],
             "mean_forward_speed": res["mean_forward_speed"],
@@ -208,6 +219,7 @@ def train(config: TrainConfig, resume: Path | None = None, final_eval: bool = Tr
             hparams=saved.get("hparams", {}),
             eval_every=saved.get("eval_every", config.eval_every),
             eval_episodes=saved.get("eval_episodes", config.eval_episodes),
+            init_from=saved.get("init_from"),
             save_replay_buffer=config.save_replay_buffer,
             vec_env=config.vec_env or saved.get("vec_env"),
             torch_threads=config.torch_threads or saved.get("torch_threads"),
@@ -233,13 +245,23 @@ def train(config: TrainConfig, resume: Path | None = None, final_eval: bool = Tr
     needs_refill = False
     if resume is not None:
         model = algo.load(resolve_model(run_dir), env=env, device="cpu")
+        saved_checkpoints = checkpoints(run_dir)
+        if saved_checkpoints and saved_checkpoints[-1][0] > model.num_timesteps:
+            # model.zip is older than the newest checkpoint: the last resume was killed.
+            model = algo.load(saved_checkpoints[-1][1], env=env, device="cpu")
         if config.algo == "sac":
             if buffer_path.exists():
                 model.load_replay_buffer(buffer_path)
             else:
                 needs_refill = True
     elif config.init_from:
-        model = algo.load(resolve_model(config.init_from), env=env, device="cpu", seed=config.seed)
+        model = algo.load(
+            resolve_model(config.init_from),
+            env=env,
+            device="cpu",
+            seed=config.seed,
+            **config.hparams,
+        )
         model.num_timesteps = 0
         if config.algo == "sac":
             model.learning_starts = 0  # no random-action warm-up: the policy already walks
@@ -273,6 +295,10 @@ def train(config: TrainConfig, resume: Path | None = None, final_eval: bool = Tr
     if resume is not None:
         print(f"resuming at {done_before} steps, training to {config.steps}", flush=True)
 
+    def stop(signum, frame):  # `kill <pid>` on a background run saves the model like Ctrl-C
+        raise KeyboardInterrupt
+
+    previous_handler = signal.signal(signal.SIGTERM, stop)
     start = time.time()
     interrupted = False
     try:
@@ -290,6 +316,8 @@ def train(config: TrainConfig, resume: Path | None = None, final_eval: bool = Tr
             )
     except KeyboardInterrupt:
         interrupted = True
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
     model.logger.dump(model.num_timesteps)  # flush what was recorded after the last log line
     minutes = (time.time() - start) / 60
     trained = model.num_timesteps - done_before

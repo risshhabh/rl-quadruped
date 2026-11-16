@@ -92,7 +92,7 @@ class A1Env(gym.Env):
 
     def _schedule_push(self) -> None:
         lo, hi = self.push_interval_s
-        self.next_push = self.steps + round(self.np_random.uniform(lo, hi) / POLICY_DT)
+        self.next_push = self.steps + max(1, round(self.np_random.uniform(lo, hi) / POLICY_DT))
 
     def _push(self) -> None:
         """Kick the base: add a random horizontal velocity of magnitude push_speed."""
@@ -111,7 +111,8 @@ class A1Env(gym.Env):
             self.v_cmd = float(self.np_random.uniform(*self.v_cmd_range))
             if self.cmd_interval_s is not None:
                 lo, hi = self.cmd_interval_s
-                self.next_cmd = self.steps + round(self.np_random.uniform(lo, hi) / POLICY_DT)
+                interval = self.np_random.uniform(lo, hi)
+                self.next_cmd = self.steps + max(1, round(interval / POLICY_DT))
 
     def _draw_physics(self) -> None:
         self.physics = {
@@ -145,9 +146,7 @@ class A1Env(gym.Env):
         # New random draws go after the ones above, so fixed-command runs keep their seeds.
         schedule = (options or {}).get("v_cmd_schedule")
         self.cmd_schedule = (
-            None
-            if schedule is None
-            else sorted((round(t / POLICY_DT), float(v)) for t, v in schedule)
+            None if not schedule else sorted((round(t / POLICY_DT), float(v)) for t, v in schedule)
         )
         self.v_cmd = self.default_v_cmd
         self.next_cmd = 0

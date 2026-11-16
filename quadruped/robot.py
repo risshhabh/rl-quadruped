@@ -84,7 +84,8 @@ class A1:
         """Change the physics the policy can't observe. Defaults restore the nominal robot.
 
         friction_scale multiplies the ground's friction coefficient, payload (kg) is added to
-        the trunk, and motor_strength scales each motor's torque (one value or one per motor).
+        the trunk, and motor_strength scales each motor's PD torque before the effort-limit
+        clip (one value or one per motor).
         """
         self.bc.changeDynamics(
             self.plane, -1, lateralFriction=self.ground_friction * friction_scale
@@ -100,8 +101,11 @@ class A1:
         torque_sq = np.zeros(12)
         for _ in range(SUBSTEPS):
             q, qd = self.joint_state()
-            torque = self.motor_strength * np.clip(
-                self.kp * (target - q) - self.kd * qd, -self.torque_limit, self.torque_limit
+            # A weak or strong motor delivers a scaled torque, but never beyond the URDF limit.
+            torque = np.clip(
+                self.motor_strength * (self.kp * (target - q) - self.kd * qd),
+                -self.torque_limit,
+                self.torque_limit,
             )
             self.bc.setJointMotorControlArray(
                 self.id, self.motor_ids, p.TORQUE_CONTROL, forces=torque
