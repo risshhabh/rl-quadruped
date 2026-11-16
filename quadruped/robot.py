@@ -161,7 +161,7 @@ class A1:
         self,
         width: int = 480,
         height: int = 320,
-        distance: float = 1.3,
+        distance: float = 1.1,
         yaw: float = 40.0,
         pitch: float = -15.0,
     ) -> np.ndarray:
