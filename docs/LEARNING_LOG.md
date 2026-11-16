@@ -214,7 +214,8 @@ Zero action 614 at 0 m/s; random 31, falls 9/10. Held-out 20 episodes: 0.493 m/s
   env. `grow_observation` copies the weights and gives the new input a column of zeros, so the
   policy starts out acting exactly as before and learns to use the new input from there. The
   eval still dipped (3/5 at 100k) while the critics caught up with the new reward term.
-- *Sample efficiency vs wall-clock.* PPO needed 10x the env steps of SAC for the same walker,
+- *Sample efficiency vs wall-clock.* PPO used 10x the env steps of SAC for the same walker
+  (and 40x to first reach 0.45 m/s without falling: 2.0M vs 50k),
   but each PPO step is ~10x cheaper (no gradient update per step), so both took about 40 minutes.
   SAC wins when simulation is the expensive part; here the simulator runs at 3,300 steps/s and
   SAC spends 95% of its time in gradient updates.
@@ -253,5 +254,5 @@ Zero action 614 at 0 m/s; random 31, falls 9/10. Held-out 20 episodes: 0.493 m/s
    narrow Gaussian is flat far from the target: at 90 deg off, exp(-(1.57^2)/0.25) is 0.00005,
    so there is no slope to follow. A linear term has the same slope from any heading.
 5. *PPO and SAC took the same wall-clock time. When would you still prefer SAC?* When each env
-   step is expensive (a slow simulator, or a real robot): SAC reached 0.45 m/s in 50k steps,
-   PPO needed about 1M.
+   step is expensive (a slow simulator, or a real robot): SAC's deterministic policy walked at
+   0.45 m/s after 50k steps; PPO's first did so, without falling, at 2.0M.
