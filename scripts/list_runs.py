@@ -10,6 +10,8 @@ def describe_env(env: dict) -> str:
     v_cmd = env.get("v_cmd", 0.0)
     cmd = f"{v_cmd[0]:g}-{v_cmd[1]:g}" if isinstance(v_cmd, list) else f"{v_cmd:g}"
     parts = [f"v_cmd {cmd}", f"push {env.get('push_speed', 0.0):g}"]
+    if env.get("heading_hold"):
+        parts.append("heading")
     if env.get("randomize_physics"):
         parts.append("physics rand")
     return ", ".join(parts)
